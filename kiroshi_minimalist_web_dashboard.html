@@ -1,0 +1,1341 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KIROSHI — Minimalist Web Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ink': '#111111',
+        'on-ink': '#F0ECE4',
+        'paper': '#F0ECE4',
+        'on-paper': '#111111',
+        'signal': '#E2241F',
+        'surface': '#111111',
+        'on-surface': '#F0ECE4',
+        'surface-container': '#111111',
+        'on-surface-container': '#F0ECE4',
+        'outline': '#F0ECE4',
+      },
+      borderRadius: {
+        'none': '0px',
+        'DEFAULT': '0px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'xl': '32px',
+        '2xl': '48px',
+        '3xl': '64px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Space Grotesk"', 'sans-serif'],
+        'body': ['"Space Grotesk"', 'sans-serif'],
+        'label': ['"JetBrains Mono"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-xl': ['96px', { lineHeight: '92px', letterSpacing: '-3px', fontWeight: '700' }],
+        'display-xl-mobile': ['32px', { lineHeight: '34px', letterSpacing: '-1px', fontWeight: '700' }],
+        'display-lg': ['64px', { lineHeight: '66px', letterSpacing: '-2px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-1px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '40px', letterSpacing: '-1px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '28px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'title-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.8px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'snap': '120ms',
+        'flip': '300ms',
+      },
+      transitionDelay: {
+        'snap': '0ms',
+        'flip': '0ms',
+      },
+      transitionTimingFunction: {
+        'snap': 'linear',
+        'flip': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@400;500;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    .hanzi-font {
+      font-family: "Space Grotesk", "Noto Sans SC", sans-serif;
+    }
+    .blueprint-hatch {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(17, 17, 17, 0.08) 0px,
+        rgba(17, 17, 17, 0.08) 1px,
+        transparent 1px,
+        transparent 8px
+      );
+    }
+    .perspective-1000 {
+      perspective: 1000px;
+    }
+    .preserve-3d {
+      transform-style: preserve-3d;
+    }
+    .backface-hidden {
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .rotate-y-180 {
+      transform: rotateY(180deg);
+    }
+  </style>
+</head>
+<body class="bg-paper text-ink font-body antialiased selection:bg-signal selection:text-paper">
+  <div id="app-root" class="min-h-[1024px] flex flex-col bg-paper text-ink" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- MINIMALIST TOP NAVIGATION BAR -->
+    <header class="sticky top-0 z-40 bg-paper border-b border-ink">
+      <div class="max-w-[1360px] mx-auto px-md lg:px-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-sm py-sm lg:py-0">
+        <div class="flex items-center justify-between py-sm">
+          <button type="button" data-nav-target="dashboard" class="inline-flex items-center gap-sm text-left cursor-pointer">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <rect x="0.5" y="0.5" width="17" height="17" stroke="#111111"></rect>
+              <rect x="5" y="5" width="8" height="8" fill="#E2241F"></rect>
+            </svg>
+            <span class="font-headline text-title-md tracking-tight text-ink uppercase" data-design-text-token="title-md">KIROSHI</span>
+          </button>
+
+          <div class="flex items-center gap-xs lg:hidden">
+            <span id="nav-streak-mobile" class="font-label text-label-sm uppercase px-sm py-xs border border-ink text-ink tabular-nums">14D</span>
+            <span id="nav-deck-mobile" class="font-label text-label-sm uppercase px-sm py-xs border border-ink text-ink tabular-nums">DECK 6</span>
+          </div>
+        </div>
+
+        <nav aria-label="Dashboard views" class="flex flex-wrap items-center gap-xs lg:gap-lg py-xs lg:py-0">
+          <button type="button" data-nav-target="dashboard" class="nav-tab py-md font-label text-label-md uppercase border-b-2 transition-colors duration-snap cursor-pointer flex items-center gap-xs">
+            <span class="nav-dot w-1.5 h-1.5 bg-signal hidden" aria-hidden="true"></span>
+            <span data-design-text-token="label-md">DASHBOARD</span>
+          </button>
+          <button type="button" data-nav-target="dictionary" class="nav-tab py-md font-label text-label-md uppercase border-b-2 transition-colors duration-snap cursor-pointer flex items-center gap-xs">
+            <span class="nav-dot w-1.5 h-1.5 bg-signal hidden" aria-hidden="true"></span>
+            <span data-design-text-token="label-md">DICTIONARY</span>
+          </button>
+          <button type="button" data-nav-target="saved" class="nav-tab py-md font-label text-label-md uppercase border-b-2 transition-colors duration-snap cursor-pointer flex items-center gap-xs">
+            <span class="nav-dot w-1.5 h-1.5 bg-signal hidden" aria-hidden="true"></span>
+            <span data-design-text-token="label-md">SAVED</span>
+          </button>
+          <button type="button" data-nav-target="reading" class="nav-tab py-md font-label text-label-md uppercase border-b-2 transition-colors duration-snap cursor-pointer flex items-center gap-xs">
+            <span class="nav-dot w-1.5 h-1.5 bg-signal hidden" aria-hidden="true"></span>
+            <span data-design-text-token="label-md">READING</span>
+          </button>
+          <button type="button" data-nav-target="videos" class="nav-tab py-md font-label text-label-md uppercase border-b-2 transition-colors duration-snap cursor-pointer flex items-center gap-xs">
+            <span class="nav-dot w-1.5 h-1.5 bg-signal hidden" aria-hidden="true"></span>
+            <span data-design-text-token="label-md">VIDEOS</span>
+          </button>
+        </nav>
+
+        <div class="hidden lg:flex items-center gap-sm">
+          <span id="nav-streak-desktop" class="font-label text-label-sm uppercase px-sm py-xs border border-ink text-ink tabular-nums">14D STREAK</span>
+          <button type="button" data-nav-target="saved" class="px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer tabular-nums">
+            <span id="nav-deck-desktop">DECK: 6</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ARCHITECTURAL MAIN SHELL WITH SUBTLE HATCHED MARGINS -->
+    <div class="flex-1 flex justify-center">
+      <div class="hidden xl:block w-12 blueprint-hatch border-r border-ink/20 shrink-0" aria-hidden="true"></div>
+
+      <main class="flex-1 max-w-[1280px] w-full px-md lg:px-2xl py-xl lg:py-2xl">
+
+        <!-- ========================================================= -->
+        <!-- VIEW 00: MINIMALISTIC WEB DASHBOARD                       -->
+        <!-- ========================================================= -->
+        <section id="view-dashboard" class="view-panel flex flex-col gap-2xl">
+
+          <!-- Editorial Header + Primary Action -->
+          <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-lg pb-xl border-b border-ink">
+            <div class="flex flex-col gap-md max-w-2xl">
+              <div class="inline-flex items-center gap-xs px-sm py-xs border border-ink w-fit">
+                <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+                <span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">MANDARIN WORKSPACE // HSK 1—6</span>
+              </div>
+              <h1 class="font-display text-display-lg-mobile lg:text-display-lg tracking-tight leading-none text-ink" data-design-text-token="display-lg">
+                Acquire Chinese <span class="opacity-60">with zero noise.</span>
+              </h1>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-sm">
+              <button type="button" data-nav-target="saved" class="inline-flex items-center gap-sm px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">
+                <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+                <span>RESUME STUDY</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+              </button>
+              <button type="button" data-nav-target="dictionary" class="inline-flex items-center gap-sm px-lg py-md bg-paper text-ink border border-ink font-label text-label-md uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">
+                <span>SEARCH LEXICON</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Minimalist 4-Metric Strip (1px grid) -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 border border-ink divide-y lg:divide-y-0 divide-x divide-ink">
+            <div class="p-lg flex flex-col justify-between gap-md">
+              <span class="font-label text-label-sm uppercase opacity-70" data-design-text-token="label-sm">01 / WORDS</span>
+              <p id="dash-words-learned" class="font-display text-display-lg-mobile lg:text-display-lg tabular-nums leading-none" data-design-text-token="display-lg">6</p>
+              <span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">ACTIVE DECK</span>
+            </div>
+
+            <div class="p-lg flex flex-col justify-between gap-md">
+              <span class="font-label text-label-sm uppercase opacity-70" data-design-text-token="label-sm">02 / TEXTS</span>
+              <p id="dash-texts-read" class="font-display text-display-lg-mobile lg:text-display-lg tabular-nums leading-none" data-design-text-token="display-lg">1</p>
+              <span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">GRADED STORIES</span>
+            </div>
+
+            <div class="p-lg flex flex-col justify-between gap-md">
+              <span class="font-label text-label-sm uppercase opacity-70" data-design-text-token="label-sm">03 / VIDEOS</span>
+              <p id="dash-videos-watched" class="font-display text-display-lg-mobile lg:text-display-lg tabular-nums leading-none" data-design-text-token="display-lg">0</p>
+              <span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">IMMERSION CLIPS</span>
+            </div>
+
+            <div class="p-lg flex flex-col justify-between gap-md">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-sm uppercase opacity-70" data-design-text-token="label-sm">04 / STREAK</span>
+                <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+              </div>
+              <p id="dash-streak" class="font-display text-display-lg-mobile lg:text-display-lg tabular-nums leading-none" data-design-text-token="display-lg">14</p>
+              <span class="font-label text-label-sm uppercase" data-design-text-token="label-sm">CONSECUTIVE DAYS</span>
+            </div>
+          </div>
+
+          <!-- Core 2-Column Workspace: HSK Mastery + Quick Recall Card -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-xl items-stretch">
+            <!-- Left: HSK 1-6 Progress + Minimal Pipeline Diagram -->
+            <div class="lg:col-span-7 border border-ink p-lg lg:p-xl flex flex-col justify-between gap-xl">
+              <div class="flex items-center justify-between border-b border-ink pb-sm">
+                <span class="font-label text-label-md uppercase" data-design-text-token="label-md">HSK 1—6 MASTERY MATRIX</span>
+                <span class="font-label text-label-sm uppercase opacity-70" data-design-text-token="label-sm">LIVE RATIO</span>
+              </div>
+
+              <div id="dash-hsk-list" class="flex flex-col gap-md"></div>
+
+              <!-- Minimalist Node Pipeline Diagram (PlayerZero-inspired) -->
+              <div class="border-t border-ink pt-lg flex flex-col gap-sm">
+                <span class="font-label text-label-sm uppercase opacity-70" data-design-text-token="label-sm">ACQUISITION LOOP</span>
+                <div class="flex flex-wrap items-center justify-between gap-sm font-label text-label-sm uppercase">
+                  <button type="button" data-nav-target="dictionary" class="px-sm py-xs border border-ink hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">01 LEXICON</button>
+                  <span class="flex-1 h-px bg-ink hidden sm:block" aria-hidden="true"></span>
+                  <button type="button" data-nav-target="saved" class="px-sm py-xs border border-ink hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer flex items-center gap-xs">
+                    <span class="w-1.5 h-1.5 bg-signal inline-block" aria-hidden="true"></span>
+                    <span>02 RECALL</span>
+                  </button>
+                  <span class="flex-1 h-px bg-ink hidden sm:block" aria-hidden="true"></span>
+                  <button type="button" data-nav-target="reading" class="px-sm py-xs border border-ink hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">03 READING</button>
+                  <span class="flex-1 h-px bg-ink hidden sm:block" aria-hidden="true"></span>
+                  <button type="button" data-nav-target="videos" class="px-sm py-xs border border-ink hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">04 VIDEO</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Minimalist Quick Recall Flashcard -->
+            <div class="lg:col-span-5 border border-ink p-lg lg:p-xl flex flex-col justify-between gap-lg bg-ink text-paper">
+              <div class="flex items-center justify-between border-b border-paper/30 pb-sm">
+                <span class="inline-flex items-center gap-xs font-label text-label-md uppercase" data-design-text-token="label-md">
+                  <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+                  QUICK RECALL
+                </span>
+                <span id="dash-card-hsk" class="font-label text-label-sm uppercase opacity-80">HSK-01</span>
+              </div>
+
+              <div class="flex flex-col items-center justify-center text-center py-lg gap-sm">
+                <span id="dash-card-hanzi" class="hanzi-font text-display-xl text-paper leading-none">学习</span>
+                <span id="dash-card-pinyin" class="font-label text-label-lg uppercase text-paper opacity-85">xué xí</span>
+                <p id="dash-card-meaning" class="font-body text-body-md text-paper opacity-80 max-w-xs">To study; to learn systematically.</p>
+              </div>
+
+              <div class="grid grid-cols-2 gap-sm pt-sm border-t border-paper/30">
+                <button type="button" id="dash-card-audio" class="py-sm px-md bg-paper text-ink font-label text-label-md uppercase hover:bg-signal hover:text-paper transition-colors duration-snap cursor-pointer flex items-center justify-center gap-xs">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
+                  <span>AUDIO</span>
+                </button>
+                <button type="button" id="dash-card-next" class="py-sm px-md bg-ink text-paper border border-paper font-label text-label-md uppercase hover:bg-paper hover:text-ink transition-colors duration-snap cursor-pointer">
+                  NEXT WORD →
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3-Column Minimalist Module Grid (Selecta-inspired) -->
+          <div class="grid grid-cols-1 md:grid-cols-3 border border-ink divide-y md:divide-y-0 md:divide-x divide-ink">
+            <button type="button" data-nav-target="dictionary" class="text-left p-lg lg:p-xl hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer flex flex-col justify-between gap-lg group">
+              <span class="font-label text-label-sm uppercase px-xs py-xs border border-ink group-hover:border-paper w-fit">01 // LEXICON</span>
+              <div class="flex flex-col gap-xs">
+                <h2 class="font-headline text-title-md uppercase" data-design-text-token="title-md">HSK 1–6 Dictionary</h2>
+                <p class="font-body text-body-md opacity-75">Search Hanzi, Pinyin, or English with instant zh-CN speech synthesis.</p>
+              </div>
+            </button>
+
+            <button type="button" data-nav-target="reading" class="text-left p-lg lg:p-xl hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer flex flex-col justify-between gap-lg group">
+              <span class="font-label text-label-sm uppercase px-xs py-xs border border-ink group-hover:border-paper w-fit">02 // GRADED READERS</span>
+              <div class="flex flex-col gap-xs">
+                <h2 class="font-headline text-title-md uppercase" data-design-text-token="title-md">Interactive Stories</h2>
+                <p class="font-body text-body-md opacity-75">Toggle Pinyin on or off and click any word to inspect and save.</p>
+              </div>
+            </button>
+
+            <button type="button" data-nav-target="videos" class="text-left p-lg lg:p-xl hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer flex flex-col justify-between gap-lg group">
+              <span class="font-label text-label-sm uppercase px-xs py-xs border border-ink group-hover:border-paper w-fit">03 // IMMERSION</span>
+              <div class="flex flex-col gap-xs">
+                <h2 class="font-headline text-title-md uppercase" data-design-text-token="title-md">Video Transcripts</h2>
+                <p class="font-body text-body-md opacity-75">Filter curated Mandarin clips by HSK level with clickable transcripts.</p>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 01: DICTIONARY                                       -->
+        <!-- ========================================================= -->
+        <section id="view-dictionary" class="view-panel hidden flex-col gap-xl">
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-md border-b border-ink pb-lg">
+            <div>
+              <span class="font-label text-label-sm uppercase opacity-70 block mb-xs" data-design-text-token="label-sm">01 // LEXICON</span>
+              <h1 class="font-display text-display-lg-mobile lg:text-display-lg leading-none" data-design-text-token="display-lg">Dictionary</h1>
+            </div>
+            <span id="dict-count-label" class="font-label text-label-md uppercase border border-ink px-md py-sm tabular-nums">24 ENTRIES</span>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-md items-end">
+            <div class="lg:col-span-6">
+              <label for="dict-search" class="flex flex-col gap-xs">
+                <span class="font-label text-label-sm uppercase opacity-75">SEARCH HANZI, PINYIN, OR ENGLISH</span>
+                <div class="relative flex items-center">
+                  <span class="material-symbols-outlined text-[18px] text-ink absolute left-md pointer-events-none" aria-hidden="true">search</span>
+                  <input id="dict-search" type="search" placeholder="Type 学习, xué xí, or study..." class="w-full pl-2xl pr-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
+                </div>
+              </label>
+            </div>
+            <div class="lg:col-span-6 flex flex-wrap gap-xs" id="dict-hsk-filters">
+              <button type="button" data-hsk="ALL" class="dict-filter-btn px-md py-md border border-ink font-label text-label-sm uppercase cursor-pointer">ALL</button>
+              <button type="button" data-hsk="1" class="dict-filter-btn px-md py-md border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 1</button>
+              <button type="button" data-hsk="2" class="dict-filter-btn px-md py-md border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 2</button>
+              <button type="button" data-hsk="3" class="dict-filter-btn px-md py-md border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 3</button>
+              <button type="button" data-hsk="4" class="dict-filter-btn px-md py-md border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 4</button>
+              <button type="button" data-hsk="5" class="dict-filter-btn px-md py-md border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 5</button>
+              <button type="button" data-hsk="6" class="dict-filter-btn px-md py-md border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 6</button>
+            </div>
+          </div>
+
+          <div id="dict-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg items-stretch"></div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 02: SAVED WORDS + 3 STUDY MODES                      -->
+        <!-- ========================================================= -->
+        <section id="view-saved" class="view-panel hidden flex-col gap-xl">
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-md border-b border-ink pb-lg">
+            <div>
+              <span class="font-label text-label-sm uppercase opacity-70 block mb-xs" data-design-text-token="label-sm">02 // ACTIVE RECALL</span>
+              <h1 class="font-display text-display-lg-mobile lg:text-display-lg leading-none" data-design-text-token="display-lg">Saved Words</h1>
+            </div>
+            <span id="saved-count-label" class="font-label text-label-md uppercase border border-ink px-md py-sm tabular-nums">0 IN DECK</span>
+          </div>
+
+          <div class="flex flex-wrap border border-ink w-fit" role="tablist" aria-label="Study modes">
+            <button type="button" role="tab" data-study-mode="bank" aria-selected="true" class="study-tab px-lg py-md font-label text-label-md uppercase border-r border-ink cursor-pointer flex items-center gap-xs">
+              <span class="study-dot w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+              <span>WORD BANK</span>
+            </button>
+            <button type="button" role="tab" data-study-mode="flashcards" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase border-r border-ink cursor-pointer flex items-center gap-xs">
+              <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
+              <span>3D FLASHCARDS</span>
+            </button>
+            <button type="button" role="tab" data-study-mode="cloze" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase border-r border-ink cursor-pointer flex items-center gap-xs">
+              <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
+              <span>SENTENCE CLOZE</span>
+            </button>
+            <button type="button" role="tab" data-study-mode="audio" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase cursor-pointer flex items-center gap-xs">
+              <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
+              <span>AUDIO QUIZ</span>
+            </button>
+          </div>
+
+          <!-- Word Bank -->
+          <div id="study-panel-bank" class="study-panel flex flex-col gap-lg">
+            <div class="flex flex-wrap gap-xs" id="saved-filter-group">
+              <button type="button" data-saved-filter="ALL" class="saved-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">ALL</button>
+              <button type="button" data-saved-filter="LEARNING" class="saved-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">LEARNING</button>
+              <button type="button" data-saved-filter="MASTERED" class="saved-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">MASTERED</button>
+              <button type="button" data-saved-filter="1" class="saved-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 1</button>
+              <button type="button" data-saved-filter="2" class="saved-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 2</button>
+              <button type="button" data-saved-filter="3" class="saved-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 3+</button>
+            </div>
+            <div id="saved-bank-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg items-stretch"></div>
+          </div>
+
+          <!-- 3D Flip Flashcards -->
+          <div id="study-panel-flashcards" class="study-panel hidden flex-col items-center gap-lg py-lg">
+            <div class="w-full max-w-xl flex items-center justify-between font-label text-label-md uppercase">
+              <span id="fc-counter" class="tabular-nums">CARD 1 / 1</span>
+              <span id="fc-status-tag" class="px-sm py-xs border border-ink">LEARNING</span>
+            </div>
+
+            <div class="w-full max-w-xl perspective-1000">
+              <div id="fc-card" role="button" tabindex="0" aria-label="Flip flashcard" class="relative w-full min-h-[300px] preserve-3d transition-transform duration-flip cursor-pointer">
+                <div class="absolute inset-0 backface-hidden bg-paper text-ink border border-ink p-xl flex flex-col justify-between">
+                  <div class="flex items-center justify-between border-b border-ink pb-sm">
+                    <span id="fc-front-hsk" class="font-label text-label-sm uppercase">HSK-01</span>
+                    <span class="font-label text-label-sm uppercase opacity-60">CLICK TO FLIP</span>
+                  </div>
+                  <div class="flex flex-col items-center justify-center my-auto py-lg">
+                    <span id="fc-front-hanzi" class="hanzi-font text-display-xl text-ink leading-none">学习</span>
+                  </div>
+                  <div class="flex items-center justify-between border-t border-ink pt-sm">
+                    <span class="font-label text-label-sm uppercase">FRONT // HANZI</span>
+                    <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <div class="absolute inset-0 backface-hidden rotate-y-180 bg-ink text-paper border border-ink p-xl flex flex-col justify-between">
+                  <div class="flex items-center justify-between border-b border-paper/30 pb-sm">
+                    <span id="fc-back-pinyin" class="font-label text-label-lg uppercase">xué xí</span>
+                    <button type="button" id="fc-play-audio" class="px-sm py-xs bg-paper text-ink font-label text-label-sm uppercase hover:bg-signal hover:text-paper transition-colors duration-snap cursor-pointer">PLAY AUDIO</button>
+                  </div>
+                  <div class="flex flex-col gap-sm my-auto">
+                    <p id="fc-back-meaning" class="font-headline text-headline-md text-paper">To study; to learn</p>
+                    <p id="fc-back-example" class="font-body text-body-md text-paper opacity-80">我每天学习中文。</p>
+                  </div>
+                  <div class="flex items-center justify-between border-t border-paper/30 pt-sm">
+                    <span class="font-label text-label-sm uppercase">BACK // DEFINITION</span>
+                    <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="w-full max-w-xl grid grid-cols-3 gap-md">
+              <button type="button" id="fc-btn-again" class="px-md py-md bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">STILL LEARNING</button>
+              <button type="button" id="fc-btn-flip" class="px-md py-md bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">FLIP CARD</button>
+              <button type="button" id="fc-btn-master" class="px-md py-md bg-ink text-paper border border-ink font-label text-label-sm uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">MARK MASTERED</button>
+            </div>
+          </div>
+
+          <!-- Sentence Cloze -->
+          <div id="study-panel-cloze" class="study-panel hidden flex-col items-center gap-lg py-lg">
+            <div class="w-full max-w-2xl border border-ink bg-paper text-ink p-xl flex flex-col gap-lg">
+              <div class="flex items-center justify-between border-b border-ink pb-sm">
+                <span class="font-label text-label-sm uppercase">SENTENCE CLOZE // FILL THE BLANK</span>
+                <span id="cloze-score" class="font-label text-label-sm uppercase tabular-nums">SCORE: 0</span>
+              </div>
+              <div class="flex flex-col gap-sm">
+                <p id="cloze-sentence" class="hanzi-font text-headline-lg text-ink leading-snug">我每天 [ ___ ] 中文。</p>
+                <p id="cloze-hint" class="font-body text-body-md text-ink opacity-75">Hint: To study; to learn (xué xí)</p>
+              </div>
+              <form id="cloze-form" class="flex flex-col sm:flex-row gap-sm">
+                <input id="cloze-input" type="text" placeholder="Enter Hanzi or Pinyin..." class="flex-1 px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
+                <button type="submit" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">CHECK</button>
+              </form>
+              <div id="cloze-feedback" class="hidden p-md border border-ink font-label text-label-sm uppercase"></div>
+              <div class="flex items-center justify-between pt-sm border-t border-ink">
+                <button type="button" id="cloze-reveal-btn" class="font-label text-label-sm uppercase underline cursor-pointer">REVEAL ANSWER</button>
+                <button type="button" id="cloze-next-btn" class="px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">NEXT →</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Audio Quiz -->
+          <div id="study-panel-audio" class="study-panel hidden flex-col items-center gap-lg py-lg">
+            <div class="w-full max-w-2xl border border-ink bg-paper text-ink p-xl flex flex-col gap-lg">
+              <div class="flex items-center justify-between border-b border-ink pb-sm">
+                <span class="font-label text-label-sm uppercase">AUDIO RECOGNITION // ZH-CN</span>
+                <span id="aq-score" class="font-label text-label-sm uppercase tabular-nums">STREAK: 0</span>
+              </div>
+              <div class="flex flex-col items-center gap-sm py-lg border border-ink">
+                <button type="button" id="aq-play-btn" class="inline-flex items-center gap-sm px-xl py-md bg-ink text-paper font-label text-label-md uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">volume_up</span>
+                  <span>PLAY PROMPT AUDIO</span>
+                </button>
+                <span class="font-label text-label-sm uppercase opacity-65">SELECT THE MATCHING CHARACTER</span>
+              </div>
+              <div id="aq-options" class="grid grid-cols-1 sm:grid-cols-2 gap-md"></div>
+              <div class="flex items-center justify-between pt-sm border-t border-ink">
+                <span id="aq-feedback" class="font-label text-label-sm uppercase">SELECT AN OPTION</span>
+                <button type="button" id="aq-next-btn" class="px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">NEXT →</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 03: READING                                          -->
+        <!-- ========================================================= -->
+        <section id="view-reading" class="view-panel hidden flex-col gap-xl">
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-md border-b border-ink pb-lg">
+            <div>
+              <span class="font-label text-label-sm uppercase opacity-70 block mb-xs" data-design-text-token="label-sm">03 // GRADED READERS</span>
+              <h1 class="font-display text-display-lg-mobile lg:text-display-lg leading-none" data-design-text-token="display-lg">Reading</h1>
+            </div>
+            <button type="button" id="btn-toggle-pinyin" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase cursor-pointer flex items-center gap-xs hover:bg-signal hover:border-signal transition-colors duration-snap">
+              <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+              <span id="pinyin-toggle-label">PINYIN: ON</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-lg">
+            <aside class="lg:col-span-4 flex flex-col gap-sm border border-ink p-md">
+              <span class="font-label text-label-sm uppercase border-b border-ink pb-sm mb-xs">STORIES (HSK 1—6)</span>
+              <div id="reading-story-list" class="flex flex-col gap-sm"></div>
+            </aside>
+
+            <article class="lg:col-span-8 border border-ink bg-paper text-ink p-xl flex flex-col justify-between gap-xl">
+              <div>
+                <header class="flex flex-wrap items-center justify-between gap-sm border-b border-ink pb-md mb-lg">
+                  <div>
+                    <span id="reader-hsk-tag" class="font-label text-label-sm uppercase opacity-70 block mb-xs">HSK-01 // STORY</span>
+                    <h2 id="reader-title" class="hanzi-font text-headline-lg text-ink">北京的早晨</h2>
+                  </div>
+                  <button type="button" id="reader-audio-btn" class="inline-flex items-center gap-xs px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
+                    <span>READ ALOUD</span>
+                  </button>
+                </header>
+                <p class="font-label text-label-sm uppercase opacity-65 mb-md pb-sm border-b border-ink">CLICK ANY WORD TO INSPECT DEFINITION &amp; SAVE</p>
+                <div id="reader-body" class="flex flex-wrap items-end gap-x-md gap-y-lg leading-relaxed"></div>
+              </div>
+
+              <footer class="flex flex-wrap items-center justify-between gap-md border-t border-ink pt-md">
+                <span id="reader-english" class="font-body text-body-md text-ink max-w-prose opacity-80"></span>
+                <button type="button" id="btn-mark-read" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-sm uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">
+                  MARK STORY READ
+                </button>
+              </footer>
+            </article>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 04: VIDEOS                                           -->
+        <!-- ========================================================= -->
+        <section id="view-videos" class="view-panel hidden flex-col gap-xl">
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-md border-b border-ink pb-lg">
+            <div>
+              <span class="font-label text-label-sm uppercase opacity-70 block mb-xs" data-design-text-token="label-sm">04 // IMMERSION</span>
+              <h1 class="font-display text-display-lg-mobile lg:text-display-lg leading-none" data-design-text-token="display-lg">Videos</h1>
+            </div>
+            <div class="flex flex-wrap gap-xs" id="video-hsk-filters">
+              <button type="button" data-vhsk="ALL" class="video-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">ALL</button>
+              <button type="button" data-vhsk="1" class="video-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 1</button>
+              <button type="button" data-vhsk="2" class="video-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 2</button>
+              <button type="button" data-vhsk="4" class="video-filter-btn px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer">HSK 4+</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-lg">
+            <div class="lg:col-span-4 flex flex-col gap-sm border border-ink p-md">
+              <span class="font-label text-label-sm uppercase border-b border-ink pb-sm mb-xs">CURATED CLIPS</span>
+              <div id="video-list" class="flex flex-col gap-sm"></div>
+            </div>
+
+            <div class="lg:col-span-8 flex flex-col gap-lg">
+              <div class="border border-ink bg-paper">
+                <div class="aspect-video w-full bg-ink border-b border-ink">
+                  <iframe id="yt-player-frame" title="KIROSHI Mandarin Video Player" class="w-full h-full" src allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                </div>
+                <div class="p-lg flex flex-wrap items-center justify-between gap-md">
+                  <div>
+                    <span id="video-meta-hsk" class="font-label text-label-sm uppercase opacity-70 block mb-xs">HSK-01 // 03:45</span>
+                    <h2 id="video-meta-title" class="font-headline text-headline-md text-ink">Ordering Espresso in Beijing</h2>
+                  </div>
+                  <button type="button" id="btn-mark-watched" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-sm uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">
+                    MARK WATCHED
+                  </button>
+                </div>
+              </div>
+
+              <div class="border border-ink bg-paper text-ink p-lg flex flex-col gap-md">
+                <span class="font-label text-label-sm uppercase border-b border-ink pb-sm">INTERACTIVE TRANSCRIPT (CLICK LINE TO SPEAK)</span>
+                <div id="video-transcript-lines" class="flex flex-col divide-y divide-ink"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+
+      <div class="hidden xl:block w-12 blueprint-hatch border-l border-ink/20 shrink-0" aria-hidden="true"></div>
+    </div>
+
+    <!-- SLIDE-OVER DEFINITION & SAVE DRAWER -->
+    <div id="word-drawer-backdrop" class="fixed inset-0 z-50 bg-ink/60 hidden justify-end">
+      <aside id="word-drawer" class="w-full max-w-md bg-paper text-ink border-l border-ink p-xl flex flex-col justify-between gap-xl min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+        <div class="flex flex-col gap-lg">
+          <div class="flex items-center justify-between border-b border-ink pb-md">
+            <span class="inline-flex items-center gap-xs font-label text-label-md uppercase">
+              <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+              LEXICON INSPECTOR
+            </span>
+            <button type="button" id="drawer-close-btn" aria-label="Close drawer" class="w-9 h-9 border border-ink flex items-center justify-center hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+            </button>
+          </div>
+          <div>
+            <span id="drawer-hsk" class="font-label text-label-sm uppercase opacity-70 block mb-xs">HSK-01</span>
+            <h3 id="drawer-hanzi" class="hanzi-font text-display-lg text-ink leading-none mb-sm">早晨</h3>
+            <p id="drawer-pinyin" class="font-label text-label-lg text-ink mb-md">zǎo chén</p>
+            <p id="drawer-meaning" class="font-body text-body-lg text-ink border-t border-ink pt-md">Early morning.</p>
+          </div>
+        </div>
+        <div class="flex flex-col gap-sm border-t border-ink pt-lg">
+          <button type="button" id="drawer-audio-btn" class="w-full py-md bg-ink text-paper font-label text-label-md uppercase hover:bg-signal transition-colors duration-snap cursor-pointer flex items-center justify-center gap-sm">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">volume_up</span>
+            <span>PLAY AUDIO (ZH-CN)</span>
+          </button>
+          <button type="button" id="drawer-save-btn" class="w-full py-md bg-paper text-ink border border-ink font-label text-label-md uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">
+            SAVE TO DECK
+          </button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- MINIMALIST FOOTER -->
+    <footer class="border-t border-ink bg-paper text-ink mt-auto">
+      <div class="max-w-[1280px] mx-auto px-md lg:px-2xl py-lg flex flex-wrap items-center justify-between gap-md font-label text-label-sm uppercase opacity-75">
+        <span>KIROSHI // MINIMALIST MANDARIN DASHBOARD</span>
+        <span>INK #111111 · PAPER #F0ECE4 · SIGNAL #E2241F</span>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'kiroshi_zh_dashboard_v2';
+
+      function safeReadStorage() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function safeWriteStorage(data) {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch (e) {}
+      }
+
+      const DICTIONARY = [
+        { id: 'w1', hanzi: '学习', pinyin: 'xué xí', hsk: 1, pos: 'VERB', meaning: 'To study; to learn systematically.', example: '我每天学习中文。', cloze: '我每天 [ ___ ] 中文。' },
+        { id: 'w2', hanzi: '朋友', pinyin: 'péng you', hsk: 1, pos: 'NOUN', meaning: 'Friend; companion.', example: '他是我的好朋友。', cloze: '他是我的好 [ ___ ]。' },
+        { id: 'w3', hanzi: '喜欢', pinyin: 'xǐ huan', hsk: 1, pos: 'VERB', meaning: 'To like; to be fond of.', example: '我喜欢喝黑咖啡。', cloze: '我 [ ___ ] 喝黑咖啡。' },
+        { id: 'w4', hanzi: '中国', pinyin: 'Zhōng guó', hsk: 1, pos: 'NOUN', meaning: 'China.', example: '我想去中国旅行。', cloze: '我想去 [ ___ ] 旅行。' },
+        { id: 'w5', hanzi: '明白', pinyin: 'míng bai', hsk: 2, pos: 'VERB', meaning: 'To understand; to realize clearly.', example: '我现在明白你的意思了。', cloze: '我现在 [ ___ ] 你的意思了。' },
+        { id: 'w6', hanzi: '准备', pinyin: 'zhǔn bèi', hsk: 2, pos: 'VERB', meaning: 'To prepare; to get ready.', example: '我们准备开始上课。', cloze: '我们 [ ___ ] 开始上课。' },
+        { id: 'w7', hanzi: '问题', pinyin: 'wèn tí', hsk: 2, pos: 'NOUN', meaning: 'Question; problem; issue.', example: '你还有什么问题吗？', cloze: '你还有什么 [ ___ ] 吗？' },
+        { id: 'w8', hanzi: '休息', pinyin: 'xiū xi', hsk: 2, pos: 'VERB', meaning: 'To rest; to take a break.', example: '工作太累了，休息一下吧。', cloze: '工作太累了，[ ___ ] 一下吧。' },
+        { id: 'w9', hanzi: '决定', pinyin: 'jué dìng', hsk: 3, pos: 'VERB', meaning: 'To decide; decision.', example: '她决定明年去北京工作。', cloze: '她 [ ___ ] 明年去北京工作。' },
+        { id: 'w10', hanzi: '环境', pinyin: 'huán jìng', hsk: 3, pos: 'NOUN', meaning: 'Environment; surroundings.', example: '这里的学习环境非常好。', cloze: '这里的学习 [ ___ ] 非常好。' },
+        { id: 'w11', hanzi: '认真', pinyin: 'rèn zhēn', hsk: 3, pos: 'ADJ', meaning: 'Conscientious; serious; earnest.', example: '他写汉字非常认真。', cloze: '他写汉字非常 [ ___ ]。' },
+        { id: 'w12', hanzi: '习惯', pinyin: 'xí guàn', hsk: 3, pos: 'NOUN', meaning: 'Habit; custom; to be used to.', example: '早起是一个好习惯。', cloze: '早起是一个好 [ ___ ]。' },
+        { id: 'w13', hanzi: '坚持', pinyin: 'jiān chí', hsk: 4, pos: 'VERB', meaning: 'To persist in; to persevere.', example: '只要坚持，就能看到进步。', cloze: '只要 [ ___ ]，就能看到进步。' },
+        { id: 'w14', hanzi: '经验', pinyin: 'jīng yàn', hsk: 4, pos: 'NOUN', meaning: 'Experience.', example: '他有丰富的教学经验。', cloze: '他有丰富的教学 [ ___ ]。' },
+        { id: 'w15', hanzi: '效率', pinyin: 'xiào lǜ', hsk: 4, pos: 'NOUN', meaning: 'Efficiency.', example: '这个方法提高了学习效率。', cloze: '这个方法提高了学习 [ ___ ]。' },
+        { id: 'w16', hanzi: '负责', pinyin: 'fù zé', hsk: 4, pos: 'ADJ', meaning: 'Responsible; in charge of.', example: '她对这个项目非常负责。', cloze: '她对这个项目非常 [ ___ ]。' },
+        { id: 'w17', hanzi: '趋势', pinyin: 'qū shì', hsk: 5, pos: 'NOUN', meaning: 'Trend; tendency.', example: '极简主义是一种设计趋势。', cloze: '极简主义是一种设计 [ ___ ]。' },
+        { id: 'w18', hanzi: '结构', pinyin: 'jié gòu', hsk: 5, pos: 'NOUN', meaning: 'Structure; composition.', example: '这个句子的结构很清晰。', cloze: '这个句子的 [ ___ ] 很清晰。' },
+        { id: 'w19', hanzi: '突破', pinyin: 'tū pò', hsk: 5, pos: 'VERB', meaning: 'To break through; breakthrough.', example: '我们在技术上取得了突破。', cloze: '我们在技术上取得了 [ ___ ]。' },
+        { id: 'w20', hanzi: '逻辑', pinyin: 'luó ji', hsk: 5, pos: 'NOUN', meaning: 'Logic.', example: '他的文章非常有逻辑。', cloze: '他的文章非常有 [ ___ ]。' },
+        { id: 'w21', hanzi: '凝视', pinyin: 'níng shì', hsk: 6, pos: 'VERB', meaning: 'To gaze intently; to stare.', example: '她凝视着窗外的霓虹灯。', cloze: '她 [ ___ ] 着窗外的霓虹灯。' },
+        { id: 'w22', hanzi: '精密', pinyin: 'jīng mì', hsk: 6, pos: 'ADJ', meaning: 'Precision; meticulous; accurate.', example: '这是一台精密的光学仪器。', cloze: '这是一台 [ ___ ] 的光学仪器。' },
+        { id: 'w23', hanzi: '轮廓', pinyin: 'lún kuò', hsk: 6, pos: 'NOUN', meaning: 'Outline; silhouette; contour.', example: '夜色中可以看到建筑的轮廓。', cloze: '夜色中可以看到建筑的 [ ___ ]。' },
+        { id: 'w24', hanzi: '秩序', pinyin: 'zhì xù', hsk: 6, pos: 'NOUN', meaning: 'Order; sequence; discipline.', example: '网格系统建立了视觉秩序。', cloze: '网格系统建立了视觉 [ ___ ]。' }
+      ];
+
+      const STORIES = [
+        {
+          id: 's1', hsk: 1, title: '北京的早晨',
+          english: 'Early morning in Beijing: I wake up at seven, drink hot coffee, and study Mandarin with my friend.',
+          tokens: [
+            { hanzi: '早上', pinyin: 'zǎo shang', hsk: 1, meaning: 'Morning; early morning.' },
+            { hanzi: '七点', pinyin: 'qī diǎn', hsk: 1, meaning: 'Seven o’clock.' },
+            { hanzi: '，', pinyin: '', hsk: 0, meaning: '' },
+            { hanzi: '我', pinyin: 'wǒ', hsk: 1, meaning: 'I; me.' },
+            { hanzi: '喜欢', pinyin: 'xǐ huan', hsk: 1, meaning: 'To like; to be fond of.' },
+            { hanzi: '喝', pinyin: 'hē', hsk: 1, meaning: 'To drink.' },
+            { hanzi: '咖啡', pinyin: 'kā fēi', hsk: 1, meaning: 'Coffee.' },
+            { hanzi: '，', pinyin: '', hsk: 0, meaning: '' },
+            { hanzi: '然后', pinyin: 'rán hòu', hsk: 2, meaning: 'Then; afterwards.' },
+            { hanzi: '和', pinyin: 'hé', hsk: 1, meaning: 'And; with.' },
+            { hanzi: '朋友', pinyin: 'péng you', hsk: 1, meaning: 'Friend.' },
+            { hanzi: '一起', pinyin: 'yī qǐ', hsk: 2, meaning: 'Together.' },
+            { hanzi: '学习', pinyin: 'xué xí', hsk: 1, meaning: 'To study; to learn.' },
+            { hanzi: '中文', pinyin: 'Zhōng wén', hsk: 1, meaning: 'Chinese language.' },
+            { hanzi: '。', pinyin: '', hsk: 0, meaning: '' }
+          ]
+        },
+        {
+          id: 's2', hsk: 3, title: '城市与秩序',
+          english: 'City and Order: Walking through Shanghai at dusk, the sharp architectural silhouettes create a calm visual rhythm.',
+          tokens: [
+            { hanzi: '傍晚', pinyin: 'bàng wǎn', hsk: 4, meaning: 'Dusk; evening.' },
+            { hanzi: '的', pinyin: 'de', hsk: 1, meaning: 'Possessive particle.' },
+            { hanzi: '上海', pinyin: 'Shàng hǎi', hsk: 1, meaning: 'Shanghai.' },
+            { hanzi: '非常', pinyin: 'fēi cháng', hsk: 2, meaning: 'Extremely; very.' },
+            { hanzi: '安静', pinyin: 'ān jìng', hsk: 3, meaning: 'Quiet; peaceful.' },
+            { hanzi: '。', pinyin: '', hsk: 0, meaning: '' },
+            { hanzi: '建筑', pinyin: 'jiàn zhù', hsk: 4, meaning: 'Architecture; building.' },
+            { hanzi: '的', pinyin: 'de', hsk: 1, meaning: 'Possessive particle.' },
+            { hanzi: '轮廓', pinyin: 'lún kuò', hsk: 6, meaning: 'Outline; silhouette.' },
+            { hanzi: '建立', pinyin: 'jiàn lì', hsk: 5, meaning: 'To establish; to build.' },
+            { hanzi: '了', pinyin: 'le', hsk: 1, meaning: 'Aspect particle.' },
+            { hanzi: '清晰', pinyin: 'qīng xī', hsk: 5, meaning: 'Clear; distinct.' },
+            { hanzi: '的', pinyin: 'de', hsk: 1, meaning: 'Possessive particle.' },
+            { hanzi: '秩序', pinyin: 'zhì xù', hsk: 6, meaning: 'Order; discipline.' },
+            { hanzi: '。', pinyin: '', hsk: 0, meaning: '' }
+          ]
+        },
+        {
+          id: 's3', hsk: 5, title: '坚持与突破',
+          english: 'Persistence and Breakthrough: Mastering a language requires daily structure, clear logic, and steady efficiency.',
+          tokens: [
+            { hanzi: '学习', pinyin: 'xué xí', hsk: 1, meaning: 'To study; to learn.' },
+            { hanzi: '语言', pinyin: 'yǔ yán', hsk: 4, meaning: 'Language.' },
+            { hanzi: '需要', pinyin: 'xū yào', hsk: 3, meaning: 'To need; to require.' },
+            { hanzi: '坚持', pinyin: 'jiān chí', hsk: 4, meaning: 'To persist; to persevere.' },
+            { hanzi: '与', pinyin: 'yǔ', hsk: 4, meaning: 'And; with.' },
+            { hanzi: '逻辑', pinyin: 'luó ji', hsk: 5, meaning: 'Logic.' },
+            { hanzi: '。', pinyin: '', hsk: 0, meaning: '' },
+            { hanzi: '好', pinyin: 'hǎo', hsk: 1, meaning: 'Good.' },
+            { hanzi: '的', pinyin: 'de', hsk: 1, meaning: 'Possessive particle.' },
+            { hanzi: '结构', pinyin: 'jié gòu', hsk: 5, meaning: 'Structure.' },
+            { hanzi: '能', pinyin: 'néng', hsk: 1, meaning: 'Can; able to.' },
+            { hanzi: '提高', pinyin: 'tí gāo', hsk: 3, meaning: 'To improve; to raise.' },
+            { hanzi: '效率', pinyin: 'xiào lǜ', hsk: 4, meaning: 'Efficiency.' },
+            { hanzi: '，', pinyin: '', hsk: 0, meaning: '' },
+            { hanzi: '带来', pinyin: 'dài lái', hsk: 4, meaning: 'To bring about.' },
+            { hanzi: '突破', pinyin: 'tū pò', hsk: 5, meaning: 'Breakthrough.' },
+            { hanzi: '。', pinyin: '', hsk: 0, meaning: '' }
+          ]
+        }
+      ];
+
+      const VIDEOS = [
+        {
+          id: 'v1', hsk: 1, duration: '03:45', title: 'Ordering Espresso in Beijing', ytId: 'dQw4w9WgXcQ',
+          transcript: [
+            { time: '00:08', zh: '你好，我要一杯冰美式咖啡。', pinyin: 'Nǐ hǎo, wǒ yào yī bēi bīng měi shì kā fēi.', en: 'Hello, I would like an iced Americano.' },
+            { time: '00:16', zh: '请问在这里喝还是带走？', pinyin: 'Qǐng wèn zài zhè lǐ hē hái shì dài zǒu?', en: 'For here or to go?' },
+            { time: '00:24', zh: '在这里喝，谢谢。', pinyin: 'Zài zhè lǐ hē, xiè xie.', en: 'For here, thank you.' }
+          ]
+        },
+        {
+          id: 'v2', hsk: 2, duration: '05:12', title: 'Subway Transfer & Directions', ytId: 'M7lc1UVf-VE',
+          transcript: [
+            { time: '00:12', zh: '请问去国贸站怎么坐地铁？', pinyin: 'Qǐng wèn qù Guó mào zhàn zěn me zuò dì tiě?', en: 'Excuse me, how do I take the subway to Guomao Station?' },
+            { time: '00:21', zh: '坐一号线，然后换乘十号线。', pinyin: 'Zuò yī hào xiàn, rán hòu huàn chéng shí hào xiàn.', en: 'Take Line 1, then transfer to Line 10.' },
+            { time: '00:34', zh: '我明白了，非常感谢。', pinyin: 'Wǒ míng bai le, fēi cháng gǎn xiè.', en: 'I understand now, thank you very much.' }
+          ]
+        },
+        {
+          id: 'v3', hsk: 4, duration: '07:30', title: 'Swiss Typography & Grid Systems', ytId: 'ysz5S6PUM-U',
+          transcript: [
+            { time: '00:15', zh: '好的排版必须建立在清晰的网格结构之上。', pinyin: 'Hǎo de pái bǎn bì xū jiàn lì zài qīng xī de wǎng gé jié gòu zhī shàng.', en: 'Good typography must be built upon a clear grid structure.' },
+            { time: '00:29', zh: '高对比度的色彩能迅速引导视觉焦点。', pinyin: 'Gāo duì bǐ dù de sè cǎi néng xùn sù yǐn dǎo shì jué jiāo diǎn.', en: 'High-contrast color rapidly guides visual focus.' }
+          ]
+        }
+      ];
+
+      const defaultState = {
+        activeView: 'dashboard',
+        savedIds: ['w1', 'w2', 'w5', 'w9', 'w13', 'w18'],
+        masteredIds: ['w1', 'w2'],
+        readStoryIds: ['s1'],
+        watchedVideoIds: [],
+        streak: 14,
+        pinyinOn: true
+      };
+
+      let state = Object.assign({}, defaultState, safeReadStorage() || {});
+      let dashCardIndex = 0;
+      let dictFilterHsk = 'ALL';
+      let dictSearchQuery = '';
+      let savedFilter = 'ALL';
+      let activeStudyMode = 'bank';
+      let flashcardIndex = 0;
+      let flashcardFlipped = false;
+      let clozeIndex = 0;
+      let clozeScore = 0;
+      let aqScore = 0;
+      let aqCurrentWord = null;
+      let activeStoryId = STORIES[0].id;
+      let activeVideoId = VIDEOS[0].id;
+      let videoFilterHsk = 'ALL';
+      let drawerWord = null;
+
+      function saveState() {
+        safeWriteStorage(state);
+        renderDashboard();
+        updateHeaderBadges();
+      }
+
+      function speakZh(text) {
+        try {
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'zh-CN';
+            utter.rate = 0.92;
+            window.speechSynthesis.speak(utter);
+          }
+        } catch (e) {}
+      }
+
+      function updateHeaderBadges() {
+        const d1 = document.getElementById('nav-deck-desktop');
+        const d2 = document.getElementById('nav-deck-mobile');
+        if (d1) d1.textContent = 'DECK: ' + state.savedIds.length;
+        if (d2) d2.textContent = 'DECK ' + state.savedIds.length;
+      }
+
+      function setView(viewName) {
+        state.activeView = viewName;
+        saveState();
+
+        document.querySelectorAll('.view-panel').forEach(el => {
+          el.classList.add('hidden');
+          el.classList.remove('flex');
+        });
+        const target = document.getElementById('view-' + viewName);
+        if (target) {
+          target.classList.remove('hidden');
+          target.classList.add('flex');
+        }
+
+        document.querySelectorAll('.nav-tab').forEach(btn => {
+          const isCurrent = btn.getAttribute('data-nav-target') === viewName;
+          const dot = btn.querySelector('.nav-dot');
+          if (isCurrent) {
+            btn.classList.add('border-signal', 'text-ink');
+            btn.classList.remove('border-transparent', 'opacity-65');
+            if (dot) dot.classList.remove('hidden');
+          } else {
+            btn.classList.remove('border-signal');
+            btn.classList.add('border-transparent', 'opacity-65');
+            if (dot) dot.classList.add('hidden');
+          }
+        });
+
+        if (viewName === 'dashboard') renderDashboard();
+        if (viewName === 'dictionary') renderDictionary();
+        if (viewName === 'saved') renderSavedView();
+        if (viewName === 'reading') renderReadingView();
+        if (viewName === 'videos') renderVideosView();
+      }
+
+      function renderDashboard() {
+        const wEl = document.getElementById('dash-words-learned');
+        const tEl = document.getElementById('dash-texts-read');
+        const vEl = document.getElementById('dash-videos-watched');
+        const sEl = document.getElementById('dash-streak');
+        if (wEl) wEl.textContent = state.savedIds.length;
+        if (tEl) tEl.textContent = state.readStoryIds.length;
+        if (vEl) vEl.textContent = state.watchedVideoIds.length;
+        if (sEl) sEl.textContent = state.streak;
+
+        const list = document.getElementById('dash-hsk-list');
+        if (list) {
+          list.innerHTML = '';
+          for (let lvl = 1; lvl <= 6; lvl++) {
+            const total = DICTIONARY.filter(w => w.hsk === lvl).length;
+            const saved = DICTIONARY.filter(w => w.hsk === lvl && state.savedIds.includes(w.id)).length;
+            const pct = total > 0 ? Math.round((saved / total) * 100) : 0;
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-md';
+            row.innerHTML = `
+              <span class="font-label text-label-sm uppercase w-16 shrink-0">HSK-0${lvl}</span>
+              <div class="flex-1 h-2.5 border border-ink bg-paper">
+                <div class="h-full bg-signal" style="width: ${pct}%"></div>
+              </div>
+              <span class="font-label text-label-sm uppercase w-12 text-right tabular-nums">${pct}%</span>
+            `;
+            list.appendChild(row);
+          }
+        }
+
+        const savedWords = DICTIONARY.filter(w => state.savedIds.includes(w.id));
+        const pool = savedWords.length > 0 ? savedWords : DICTIONARY;
+        dashCardIndex = ((dashCardIndex % pool.length) + pool.length) % pool.length;
+        const cardWord = pool[dashCardIndex];
+        if (cardWord) {
+          document.getElementById('dash-card-hsk').textContent = 'HSK-0' + cardWord.hsk;
+          document.getElementById('dash-card-hanzi').textContent = cardWord.hanzi;
+          document.getElementById('dash-card-pinyin').textContent = cardWord.pinyin;
+          document.getElementById('dash-card-meaning').textContent = cardWord.meaning;
+        }
+      }
+
+      function toggleSaveWord(wordId) {
+        const idx = state.savedIds.indexOf(wordId);
+        if (idx === -1) state.savedIds.push(wordId);
+        else {
+          state.savedIds.splice(idx, 1);
+          state.masteredIds = state.masteredIds.filter(id => id !== wordId);
+        }
+        saveState();
+      }
+
+      function renderDictionary() {
+        document.querySelectorAll('.dict-filter-btn').forEach(btn => {
+          const active = btn.getAttribute('data-hsk') === dictFilterHsk;
+          btn.classList.toggle('bg-ink', active);
+          btn.classList.toggle('text-paper', active);
+          btn.classList.toggle('bg-paper', !active);
+          btn.classList.toggle('text-ink', !active);
+        });
+
+        const q = dictSearchQuery.trim().toLowerCase();
+        const filtered = DICTIONARY.filter(w => {
+          const matchesHsk = dictFilterHsk === 'ALL' || String(w.hsk) === dictFilterHsk;
+          const matchesQ = !q || w.hanzi.includes(q) || w.pinyin.toLowerCase().includes(q) || w.meaning.toLowerCase().includes(q);
+          return matchesHsk && matchesQ;
+        });
+
+        document.getElementById('dict-count-label').textContent = filtered.length + ' ENTRIES';
+        const grid = document.getElementById('dict-grid');
+        grid.innerHTML = '';
+
+        filtered.forEach(word => {
+          const isSaved = state.savedIds.includes(word.id);
+          const card = document.createElement('article');
+          card.className = 'bg-paper text-ink border border-ink p-lg flex flex-col justify-between gap-md h-full';
+          card.innerHTML = `
+            <div>
+              <header class="flex items-center justify-between border-b border-ink pb-sm mb-md">
+                <span class="inline-flex items-center gap-xs font-label text-label-sm uppercase">
+                  <span class="w-1.5 h-1.5 bg-signal inline-block" aria-hidden="true"></span>
+                  HSK-0${word.hsk} // ${word.pos}
+                </span>
+                <span class="font-label text-label-sm uppercase opacity-65">${isSaved ? 'IN DECK' : 'UNSAVED'}</span>
+              </header>
+              <h3 class="hanzi-font text-headline-lg text-ink mb-xs leading-tight">${word.hanzi}</h3>
+              <p class="font-label text-label-md text-ink mb-sm">${word.pinyin}</p>
+              <p class="font-body text-body-md text-ink opacity-85">${word.meaning}</p>
+            </div>
+            <footer class="flex items-center gap-sm pt-sm border-t border-ink">
+              <button type="button" data-speak="${word.hanzi}" class="px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer flex items-center gap-xs">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
+                <span>AUDIO</span>
+              </button>
+              <button type="button" data-save="${word.id}" class="flex-1 px-md py-sm border border-ink font-label text-label-sm uppercase transition-colors duration-snap cursor-pointer ${isSaved ? 'bg-ink text-paper' : 'bg-paper text-ink hover:bg-ink hover:text-paper'}">
+                ${isSaved ? 'SAVED ✓' : 'SAVE TO DECK'}
+              </button>
+            </footer>
+          `;
+          grid.appendChild(card);
+        });
+      }
+
+      function getSavedWords() {
+        return DICTIONARY.filter(w => state.savedIds.includes(w.id));
+      }
+
+      function renderSavedView() {
+        const savedWords = getSavedWords();
+        document.getElementById('saved-count-label').textContent = savedWords.length + ' IN DECK';
+
+        document.querySelectorAll('.study-tab').forEach(tab => {
+          const active = tab.getAttribute('data-study-mode') === activeStudyMode;
+          tab.setAttribute('aria-selected', active ? 'true' : 'false');
+          tab.classList.toggle('bg-ink', active);
+          tab.classList.toggle('text-paper', active);
+          tab.classList.toggle('bg-paper', !active);
+          tab.classList.toggle('text-ink', !active);
+          const dot = tab.querySelector('.study-dot');
+          if (dot) dot.classList.toggle('hidden', !active);
+        });
+
+        document.querySelectorAll('.study-panel').forEach(panel => {
+          panel.classList.add('hidden');
+          panel.classList.remove('flex');
+        });
+        const activePanel = document.getElementById('study-panel-' + activeStudyMode);
+        if (activePanel) {
+          activePanel.classList.remove('hidden');
+          activePanel.classList.add('flex');
+        }
+
+        if (activeStudyMode === 'bank') renderSavedBank();
+        if (activeStudyMode === 'flashcards') renderFlashcard();
+        if (activeStudyMode === 'cloze') renderCloze();
+        if (activeStudyMode === 'audio') renderAudioQuiz();
+      }
+
+      function renderSavedBank() {
+        document.querySelectorAll('.saved-filter-btn').forEach(btn => {
+          const active = btn.getAttribute('data-saved-filter') === savedFilter;
+          btn.classList.toggle('bg-ink', active);
+          btn.classList.toggle('text-paper', active);
+          btn.classList.toggle('bg-paper', !active);
+          btn.classList.toggle('text-ink', !active);
+        });
+
+        const words = getSavedWords().filter(w => {
+          if (savedFilter === 'ALL') return true;
+          if (savedFilter === 'MASTERED') return state.masteredIds.includes(w.id);
+          if (savedFilter === 'LEARNING') return !state.masteredIds.includes(w.id);
+          if (savedFilter === '3') return w.hsk >= 3;
+          return String(w.hsk) === savedFilter;
+        });
+
+        const grid = document.getElementById('saved-bank-grid');
+        grid.innerHTML = '';
+        words.forEach(w => {
+          const isMastered = state.masteredIds.includes(w.id);
+          const card = document.createElement('article');
+          card.className = 'bg-paper text-ink border border-ink p-lg flex flex-col justify-between gap-md h-full';
+          card.innerHTML = `
+            <div>
+              <header class="flex items-center justify-between border-b border-ink pb-sm mb-md">
+                <span class="font-label text-label-sm uppercase">HSK-0${w.hsk}</span>
+                <span class="inline-flex items-center gap-xs font-label text-label-sm uppercase">
+                  <span class="w-1.5 h-1.5 ${isMastered ? 'bg-signal' : 'bg-ink'} inline-block" aria-hidden="true"></span>
+                  ${isMastered ? 'MASTERED' : 'LEARNING'}
+                </span>
+              </header>
+              <h3 class="hanzi-font text-headline-lg text-ink mb-xs">${w.hanzi}</h3>
+              <p class="font-label text-label-md text-ink mb-sm">${w.pinyin}</p>
+              <p class="font-body text-body-md text-ink opacity-85">${w.meaning}</p>
+            </div>
+            <footer class="flex items-center gap-xs pt-sm border-t border-ink">
+              <button type="button" data-speak="${w.hanzi}" class="px-sm py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">AUDIO</button>
+              <button type="button" data-toggle-master="${w.id}" class="flex-1 px-sm py-sm border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">${isMastered ? 'UNMARK' : 'MASTERED'}</button>
+              <button type="button" data-save="${w.id}" class="px-sm py-sm border border-ink font-label text-label-sm uppercase hover:bg-signal hover:text-paper hover:border-signal transition-colors duration-snap cursor-pointer">REMOVE</button>
+            </footer>
+          `;
+          grid.appendChild(card);
+        });
+      }
+
+      function renderFlashcard() {
+        const words = getSavedWords();
+        if (words.length === 0) return;
+        flashcardIndex = ((flashcardIndex % words.length) + words.length) % words.length;
+        const w = words[flashcardIndex];
+        const isMastered = state.masteredIds.includes(w.id);
+
+        document.getElementById('fc-counter').textContent = `CARD ${flashcardIndex + 1} / ${words.length}`;
+        document.getElementById('fc-status-tag').textContent = isMastered ? 'MASTERED' : 'LEARNING';
+        document.getElementById('fc-front-hsk').textContent = 'HSK-0' + w.hsk;
+        document.getElementById('fc-front-hanzi').textContent = w.hanzi;
+        document.getElementById('fc-back-pinyin').textContent = w.pinyin;
+        document.getElementById('fc-back-meaning').textContent = w.meaning;
+        document.getElementById('fc-back-example').textContent = w.example;
+
+        const fcCard = document.getElementById('fc-card');
+        if (flashcardFlipped) fcCard.classList.add('rotate-y-180');
+        else fcCard.classList.remove('rotate-y-180');
+      }
+
+      function renderCloze() {
+        const words = getSavedWords();
+        if (words.length === 0) return;
+        clozeIndex = ((clozeIndex % words.length) + words.length) % words.length;
+        const w = words[clozeIndex];
+        document.getElementById('cloze-sentence').textContent = w.cloze;
+        document.getElementById('cloze-hint').textContent = `Hint: ${w.meaning} (${w.pinyin})`;
+        document.getElementById('cloze-score').textContent = 'SCORE: ' + clozeScore;
+        document.getElementById('cloze-input').value = '';
+        document.getElementById('cloze-feedback').classList.add('hidden');
+      }
+
+      function renderAudioQuiz() {
+        const words = getSavedWords();
+        if (words.length === 0) return;
+        aqCurrentWord = words[Math.floor(Math.random() * words.length)];
+        const pool = DICTIONARY.filter(w => w.id !== aqCurrentWord.id).sort(() => 0.5 - Math.random()).slice(0, 3);
+        const options = [aqCurrentWord, ...pool].sort(() => 0.5 - Math.random());
+
+        document.getElementById('aq-score').textContent = 'STREAK: ' + aqScore;
+        document.getElementById('aq-feedback').textContent = 'SELECT AN OPTION';
+        const optContainer = document.getElementById('aq-options');
+        optContainer.innerHTML = '';
+
+        options.forEach(opt => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'p-lg border border-ink bg-paper text-ink hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer flex flex-col items-start gap-xs text-left';
+          btn.innerHTML = `
+            <span class="hanzi-font text-headline-md">${opt.hanzi}</span>
+            <span class="font-label text-label-sm uppercase opacity-75">${opt.meaning}</span>
+          `;
+          btn.addEventListener('click', () => {
+            const fb = document.getElementById('aq-feedback');
+            if (opt.id === aqCurrentWord.id) {
+              aqScore++;
+              btn.classList.add('bg-ink', 'text-paper', 'border-signal');
+              fb.textContent = `CORRECT // ${aqCurrentWord.hanzi} (${aqCurrentWord.pinyin})`;
+            } else {
+              aqScore = 0;
+              btn.classList.add('border-signal');
+              fb.textContent = `INCORRECT // ANSWER: ${aqCurrentWord.hanzi} (${aqCurrentWord.pinyin})`;
+            }
+            document.getElementById('aq-score').textContent = 'STREAK: ' + aqScore;
+          });
+          optContainer.appendChild(btn);
+        });
+      }
+
+      function renderReadingView() {
+        document.getElementById('pinyin-toggle-label').textContent = 'PINYIN: ' + (state.pinyinOn ? 'ON' : 'OFF');
+        const list = document.getElementById('reading-story-list');
+        list.innerHTML = '';
+        STORIES.forEach(s => {
+          const isActive = s.id === activeStoryId;
+          const isRead = state.readStoryIds.includes(s.id);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `w-full text-left p-md border transition-colors duration-snap cursor-pointer flex flex-col gap-xs ${isActive ? 'bg-ink text-paper border-ink' : 'bg-paper text-ink border-ink hover:bg-ink hover:text-paper'}`;
+          btn.innerHTML = `
+            <div class="flex items-center justify-between font-label text-label-sm uppercase opacity-80">
+              <span>HSK-0${s.hsk}</span>
+              <span>${isRead ? 'READ ✓' : 'UNREAD'}</span>
+            </div>
+            <span class="hanzi-font text-title-md">${s.title}</span>
+          `;
+          btn.addEventListener('click', () => {
+            activeStoryId = s.id;
+            renderReadingView();
+          });
+          list.appendChild(btn);
+        });
+
+        const story = STORIES.find(s => s.id === activeStoryId) || STORIES[0];
+        document.getElementById('reader-hsk-tag').textContent = `HSK-0${story.hsk} // STORY`;
+        document.getElementById('reader-title').textContent = story.title;
+        document.getElementById('reader-english').textContent = story.english;
+        document.getElementById('btn-mark-read').textContent = state.readStoryIds.includes(story.id) ? 'COMPLETED ✓' : 'MARK STORY READ';
+
+        const bodyEl = document.getElementById('reader-body');
+        bodyEl.innerHTML = '';
+        story.tokens.forEach(tok => {
+          if (!tok.pinyin) {
+            const punct = document.createElement('span');
+            punct.className = 'hanzi-font text-headline-md text-ink';
+            punct.textContent = tok.hanzi;
+            bodyEl.appendChild(punct);
+            return;
+          }
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'inline-flex flex-col items-center px-xs py-xs border border-transparent hover:border-signal hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer group';
+          btn.innerHTML = `
+            ${state.pinyinOn ? `<span class="font-label text-label-sm text-ink group-hover:text-paper opacity-75">${tok.pinyin}</span>` : ''}
+            <span class="hanzi-font text-headline-md text-ink group-hover:text-paper leading-tight">${tok.hanzi}</span>
+          `;
+          btn.addEventListener('click', () => openWordDrawer(tok));
+          bodyEl.appendChild(btn);
+        });
+      }
+
+      function openWordDrawer(tok) {
+        drawerWord = tok;
+        document.getElementById('drawer-hsk').textContent = 'HSK-0' + (tok.hsk || 1);
+        document.getElementById('drawer-hanzi').textContent = tok.hanzi;
+        document.getElementById('drawer-pinyin').textContent = tok.pinyin;
+        document.getElementById('drawer-meaning').textContent = tok.meaning;
+        const match = DICTIONARY.find(w => w.hanzi === tok.hanzi);
+        document.getElementById('drawer-save-btn').textContent = (match && state.savedIds.includes(match.id)) ? 'SAVED IN DECK ✓' : 'SAVE TO DECK';
+        const backdrop = document.getElementById('word-drawer-backdrop');
+        backdrop.classList.remove('hidden');
+        backdrop.classList.add('flex');
+        speakZh(tok.hanzi);
+      }
+
+      function closeWordDrawer() {
+        const backdrop = document.getElementById('word-drawer-backdrop');
+        backdrop.classList.add('hidden');
+        backdrop.classList.remove('flex');
+      }
+
+      function renderVideosView() {
+        document.querySelectorAll('.video-filter-btn').forEach(btn => {
+          const active = btn.getAttribute('data-vhsk') === videoFilterHsk;
+          btn.classList.toggle('bg-ink', active);
+          btn.classList.toggle('text-paper', active);
+          btn.classList.toggle('bg-paper', !active);
+          btn.classList.toggle('text-ink', !active);
+        });
+
+        const filtered = VIDEOS.filter(v => {
+          if (videoFilterHsk === 'ALL') return true;
+          if (videoFilterHsk === '4') return v.hsk >= 4;
+          return String(v.hsk) === videoFilterHsk;
+        });
+
+        const list = document.getElementById('video-list');
+        list.innerHTML = '';
+        filtered.forEach(v => {
+          const isActive = v.id === activeVideoId;
+          const isWatched = state.watchedVideoIds.includes(v.id);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `w-full text-left p-md border transition-colors duration-snap cursor-pointer flex flex-col gap-xs ${isActive ? 'bg-ink text-paper border-ink' : 'bg-paper text-ink border-ink hover:bg-ink hover:text-paper'}`;
+          btn.innerHTML = `
+            <div class="flex items-center justify-between font-label text-label-sm uppercase opacity-80">
+              <span>HSK-0${v.hsk} // ${v.duration}</span>
+              <span>${isWatched ? 'WATCHED ✓' : 'NEW'}</span>
+            </div>
+            <span class="font-headline text-title-md">${v.title}</span>
+          `;
+          btn.addEventListener('click', () => {
+            activeVideoId = v.id;
+            renderVideosView();
+          });
+          list.appendChild(btn);
+        });
+
+        const vid = VIDEOS.find(v => v.id === activeVideoId) || filtered[0] || VIDEOS[0];
+        const frame = document.getElementById('yt-player-frame');
+        const targetSrc = `https://www.youtube.com/embed/${vid.ytId}?rel=0`;
+        if (frame && frame.getAttribute('src') !== targetSrc) frame.setAttribute('src', targetSrc);
+        document.getElementById('video-meta-hsk').textContent = `HSK-0${vid.hsk} // ${vid.duration}`;
+        document.getElementById('video-meta-title').textContent = vid.title;
+        document.getElementById('btn-mark-watched').textContent = state.watchedVideoIds.includes(vid.id) ? 'WATCHED ✓' : 'MARK WATCHED';
+
+        const tBox = document.getElementById('video-transcript-lines');
+        tBox.innerHTML = '';
+        vid.transcript.forEach(line => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'w-full text-left py-md px-sm hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer flex flex-col sm:flex-row sm:items-center gap-md group';
+          row.innerHTML = `
+            <span class="font-label text-label-sm uppercase shrink-0 px-sm py-xs border border-ink group-hover:border-paper tabular-nums">${line.time}</span>
+            <div class="flex flex-col gap-xs">
+              <span class="hanzi-font text-title-md">${line.zh}</span>
+              <span class="font-label text-label-sm opacity-75">${line.pinyin}</span>
+              <span class="font-body text-body-md opacity-80">${line.en}</span>
+            </div>
+          `;
+          row.addEventListener('click', () => speakZh(line.zh));
+          tBox.appendChild(row);
+        });
+      }
+
+      // Event Delegation
+      document.addEventListener('click', (e) => {
+        const navBtn = e.target.closest('[data-nav-target]');
+        if (navBtn) { setView(navBtn.getAttribute('data-nav-target')); return; }
+        const speakBtn = e.target.closest('[data-speak]');
+        if (speakBtn) { speakZh(speakBtn.getAttribute('data-speak')); return; }
+        const saveBtn = e.target.closest('[data-save]');
+        if (saveBtn) {
+          toggleSaveWord(saveBtn.getAttribute('data-save'));
+          renderDictionary();
+          if (state.activeView === 'saved') renderSavedView();
+          return;
+        }
+        const masterBtn = e.target.closest('[data-toggle-master]');
+        if (masterBtn) {
+          const id = masterBtn.getAttribute('data-toggle-master');
+          const idx = state.masteredIds.indexOf(id);
+          if (idx === -1) state.masteredIds.push(id);
+          else state.masteredIds.splice(idx, 1);
+          saveState();
+          renderSavedView();
+        }
+      });
+
+      document.getElementById('dash-card-audio').addEventListener('click', () => {
+        const savedWords = getSavedWords();
+        const pool = savedWords.length > 0 ? savedWords : DICTIONARY;
+        if (pool[dashCardIndex]) speakZh(pool[dashCardIndex].hanzi);
+      });
+      document.getElementById('dash-card-next').addEventListener('click', () => {
+        dashCardIndex++;
+        renderDashboard();
+      });
+
+      document.getElementById('dict-search').addEventListener('input', (e) => { dictSearchQuery = e.target.value; renderDictionary(); });
+      document.querySelectorAll('.dict-filter-btn').forEach(btn => btn.addEventListener('click', () => { dictFilterHsk = btn.getAttribute('data-hsk'); renderDictionary(); }));
+      document.querySelectorAll('.study-tab').forEach(tab => tab.addEventListener('click', () => { activeStudyMode = tab.getAttribute('data-study-mode'); renderSavedView(); }));
+      document.querySelectorAll('.saved-filter-btn').forEach(btn => btn.addEventListener('click', () => { savedFilter = btn.getAttribute('data-saved-filter'); renderSavedBank(); }));
+
+      function flipCard() { flashcardFlipped = !flashcardFlipped; renderFlashcard(); }
+      document.getElementById('fc-card').addEventListener('click', flipCard);
+      document.getElementById('fc-btn-flip').addEventListener('click', flipCard);
+      document.getElementById('fc-play-audio').addEventListener('click', (e) => { e.stopPropagation(); const w = getSavedWords()[flashcardIndex]; if (w) speakZh(w.hanzi); });
+      document.getElementById('fc-btn-again').addEventListener('click', () => { const w = getSavedWords()[flashcardIndex]; if (w) state.masteredIds = state.masteredIds.filter(id => id !== w.id); flashcardFlipped = false; flashcardIndex++; saveState(); renderFlashcard(); });
+      document.getElementById('fc-btn-master').addEventListener('click', () => { const w = getSavedWords()[flashcardIndex]; if (w && !state.masteredIds.includes(w.id)) state.masteredIds.push(w.id); flashcardFlipped = false; flashcardIndex++; saveState(); renderFlashcard(); });
+
+      document.getElementById('cloze-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const w = getSavedWords()[clozeIndex];
+        if (!w) return;
+        const val = document.getElementById('cloze-input').value.trim().toLowerCase();
+        const fb = document.getElementById('cloze-feedback');
+        fb.classList.remove('hidden');
+        if (val === w.hanzi || val === w.pinyin.toLowerCase()) {
+          clozeScore++;
+          fb.textContent = `CORRECT // ${w.hanzi} (${w.pinyin})`;
+          document.getElementById('cloze-score').textContent = 'SCORE: ' + clozeScore;
+        } else fb.textContent = 'TRY AGAIN OR REVEAL ANSWER';
+      });
+      document.getElementById('cloze-reveal-btn').addEventListener('click', () => { const w = getSavedWords()[clozeIndex]; if (!w) return; const fb = document.getElementById('cloze-feedback'); fb.classList.remove('hidden'); fb.textContent = `ANSWER: ${w.hanzi} (${w.pinyin})`; });
+      document.getElementById('cloze-next-btn').addEventListener('click', () => { clozeIndex++; renderCloze(); });
+
+      document.getElementById('aq-play-btn').addEventListener('click', () => { if (aqCurrentWord) speakZh(aqCurrentWord.hanzi); });
+      document.getElementById('aq-next-btn').addEventListener('click', renderAudioQuiz);
+
+      document.getElementById('btn-toggle-pinyin').addEventListener('click', () => { state.pinyinOn = !state.pinyinOn; saveState(); renderReadingView(); });
+      document.getElementById('reader-audio-btn').addEventListener('click', () => { const story = STORIES.find(s => s.id === activeStoryId) || STORIES[0]; speakZh(story.tokens.map(t => t.hanzi).join('')); });
+      document.getElementById('btn-mark-read').addEventListener('click', () => { if (!state.readStoryIds.includes(activeStoryId)) { state.readStoryIds.push(activeStoryId); saveState(); renderReadingView(); } });
+
+      document.getElementById('drawer-close-btn').addEventListener('click', closeWordDrawer);
+      document.getElementById('word-drawer-backdrop').addEventListener('click', (e) => { if (e.target.id === 'word-drawer-backdrop') closeWordDrawer(); });
+      document.getElementById('drawer-audio-btn').addEventListener('click', () => { if (drawerWord) speakZh(drawerWord.hanzi); });
+      document.getElementById('drawer-save-btn').addEventListener('click', () => {
+        if (!drawerWord) return;
+        let match = DICTIONARY.find(w => w.hanzi === drawerWord.hanzi);
+        if (!match) {
+          match = { id: 'custom_' + drawerWord.hanzi, hanzi: drawerWord.hanzi, pinyin: drawerWord.pinyin, hsk: drawerWord.hsk || 1, pos: 'WORD', meaning: drawerWord.meaning, example: drawerWord.hanzi, cloze: '[ ___ ]' };
+          DICTIONARY.push(match);
+        }
+        if (!state.savedIds.includes(match.id)) { state.savedIds.push(match.id); saveState(); }
+        document.getElementById('drawer-save-btn').textContent = 'SAVED IN DECK ✓';
+      });
+
+      document.querySelectorAll('.video-filter-btn').forEach(btn => btn.addEventListener('click', () => { videoFilterHsk = btn.getAttribute('data-vhsk'); renderVideosView(); }));
+      document.getElementById('btn-mark-watched').addEventListener('click', () => { const idx = state.watchedVideoIds.indexOf(activeVideoId); if (idx === -1) state.watchedVideoIds.push(activeVideoId); else state.watchedVideoIds.splice(idx, 1); saveState(); renderVideosView(); });
+
+      setView(state.activeView || 'dashboard');
+      updateHeaderBadges();
+    })();
+  </script>
+
+
+</body></html>
