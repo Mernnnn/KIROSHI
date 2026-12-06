@@ -1,0 +1,82 @@
+# KIROSHI Backend, AI & Automation Plan
+
+> Status: APPROVED. No backend code written yet — this document is the source of truth for implementation.
+> Scale assumption: max ~150 users, closed cohort, zero-to-minimal running cost.
+
+## 0. Architecture
+
+- **Frontend:** single-file HTML app (`kiroshi_minimalist_web_dashboard.html`) + thin `api.js` layer. UI stays optimistic/instant; backend is source of truth.
+- **Backend:** Supabase (managed Postgres + Auth + Row-Level Security + Edge Functions). No Node server, no Redis.
+- **Background jobs:** pg_cron inside Postgres, calling Edge Functions where external APIs (YouTube, AI) are involved.
+- **AI:** AP Sub endpoint (OpenAI-compatible, `https://sub.ap-sub.top/v1`, DeepSeek V4.1 Flash) behind one thin Edge Function. Key lives ONLY in Supabase secrets — never in the HTML or git.
+- **YouTube:** Data API v3 for discovery; captions/timedtext for transcripts; AI fallback transcription.
+
+## 1. User accounts & cross-session memory
+
+**Auth:** Supabase Auth — email/password + Google OAuth. Refresh session persists across reloads/devices. Anonymous users keep the current localStorage flow; on first login, local state is claimed/merged into the account (nobody loses their deck).
+
+**Schema (Postgres):**
+- `users` (managed by Supabase Auth)
+- `saved_words(user_id, word_id, status learning|mastered, updated_at)`
+- `custom_words(user_id, hanzi, pinyin, hsk, meaning, example, cloze, updated_at)`
+- `read_stories(user_id, story_id, read_at)`
+- `watched_videos(user_id, video_id, watched_at)`
+- `streaks(user_id, current, longest, last_active_date)`
+- `settings(user_id, hsk_level, pinyin_on, active_view)`
+
+All user tables protected by Row-Level Security: each user can only read/write rows where `user_id = auth.uid()`.
+
+**Sync protocol:**
+1. Client keeps localStorage state → UI never waits on the network.
+2. Mutations apply locally first, then push (debounced ~500ms) with per-entity `updated_at`.
+3. Server merges last-write-wins **per entity** (never whole-state overwrite) — two devices can't clobber each other's words.
+4. On login/reconnect/app open: pull only deltas (`updated_at > last_sync`).
+5. Offline: mutations queue in localStorage, flush on reconnect. Streaks client-computed for instant UI; `touch_streak()` Postgres function is final truth (local-date logic).
+
+## 2. Core functions & HSK-matched YouTube
+
+**Dictionary & study:**
+- `dictionary` table with precomputed `pinyin_normalized` column (tone-insensitive matching, same behavior as today). Search via Postgres function / view.
+- Deck = saved + custom words with status; feeds flashcards, sentence cloze, audio quiz. Audio stays client-side Web Speech API (free).
+- Reading/watch tracking: authenticated upserts that also call `touch_streak()`.
+
+**Video pipeline (HSK 1–6):**
+- `videos(youtube_id, title, hsk_level, channel, duration, transcript jsonb, status published|review|rejected)`.
+- Transcripts stored as token arrays `{hanzi, pinyin, hsk, meaning}` — server-side port of the current tokenizer + lexicon, so the existing tap-to-inspect drawer works unchanged.
+- Client queries `videos` filtered by `hsk_level`; user's `settings.hsk_level` drives the default filter.
+
+## 3. AI integration (sentences & reading texts)
+
+One Edge Function, provider-agnostic interface:
+- **Prompt structure:** system = role + hard constraints (HSK vocabulary ceiling, sentence length bands, simplified characters only, strict JSON output); user payload = target word(s), HSK level, task type (example sentence | cloze | reading passage), user's recent saved vocabulary.
+- **Output contract:** strict JSON `{hanzi, pinyin, meaning, cloze?, en}`.
+- **Validation:** Hanzi-only regex; tone-marked pinyin present; non-empty English meaning; HSK-list level check (reject & retry once on out-of-level words); length caps. Invalid → one retry → static fallback.
+- **Caching:** Postgres table keyed `(task_type, word_id, hsk_level)`; reading passages keyed `(hsk_level, topic_bucket, week)`. Identical requests never re-bill.
+- **Guardrails:** per-user daily cap (~30 generations) + global monthly cap, enforced in the function; on exhaustion serve cached/static content with a gentle UI flag.
+
+## 4. Automation plan
+
+| Job | Trigger | Cadence | Failure handling |
+|---|---|---|---|
+| Video discovery (YouTube search per HSK level) | pg_cron | Weekly | Retry w/ backoff; respect API quota; skip cycle if quota low |
+| Video tagging (AI classifies HSK level from title+transcript) | Event: new candidate | On arrival | 2 retries → `review` status for manual check |
+| Transcript fetch + tokenize | Event: video approved | On arrival | Captions missing → AI transcription fallback → else reject |
+| Sentence/cloze pre-generation | Event: word first saved + nightly catch-up | Event + 03:00 daily | Retry, static fallback; logged in `job_runs` |
+| Reading passage refresh | pg_cron | Nightly, per level | Serve last good cache on failure |
+| Streak rollup + stats | pg_cron | 00:05 | Idempotent (recomputable from activity) |
+| Error/usage monitor | job_runs table | Continuous | Admin-visible log; AI spend alerts at 50/80/100% of monthly cap |
+
+All jobs idempotent and re-runnable.
+
+## 5. Build order
+
+1. Supabase project + schema + RLS + auth wiring into the HTML
+2. State sync (local → cloud, merge on login)
+3. Video pipeline: real HSK 1–6 discovery + transcripts (replaces placeholder IDs)
+4. AI generator + cache + guardrails
+5. pg_cron jobs + `job_runs` monitoring
+
+## Security notes
+
+- The AP Sub API key must be rotated before go-live (an earlier copy was exposed in chat). It lives only in Supabase Edge Function secrets.
+- YouTube Data API key: same rule — server-side only.
