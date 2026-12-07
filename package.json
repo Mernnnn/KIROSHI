@@ -1,0 +1,11 @@
+{
+  "name": "kiroshi-verification",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:phase1": "node tests/verify-phase1-live.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.58.2"
+  }
+}

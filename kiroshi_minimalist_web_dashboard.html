@@ -130,6 +130,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           </button>
 
           <div class="flex items-center gap-xs lg:hidden">
+            <div id="auth-slot-mobile" class="flex items-center gap-xs"></div>
             <span id="nav-streak-mobile" class="font-label text-label-sm uppercase px-sm py-xs border border-ink text-ink tabular-nums">0D</span>
             <span id="nav-deck-mobile" class="font-label text-label-sm uppercase px-sm py-xs border border-ink text-ink tabular-nums">DECK 6</span>
           </div>
@@ -159,6 +160,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         </nav>
 
         <div class="hidden lg:flex items-center gap-sm">
+          <div id="auth-slot-desktop" class="flex items-center gap-sm"></div>
           <span id="nav-streak-desktop" class="font-label text-label-sm uppercase px-sm py-xs border border-ink text-ink tabular-nums">0D STREAK</span>
           <button type="button" data-nav-target="saved" class="px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer tabular-nums">
             <span id="nav-deck-desktop">DECK: 6</span>
@@ -647,6 +649,42 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       </aside>
     </div>
 
+    <!-- AUTH MODAL (SIGN IN / SIGN UP) -->
+    <div id="auth-modal-backdrop" class="fixed inset-0 z-50 bg-ink/60 hidden items-center justify-center p-md">
+      <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" class="w-full max-w-md bg-paper text-ink border border-ink flex flex-col">
+        <div class="flex items-center justify-between border-b border-ink px-lg py-md">
+          <span class="inline-flex items-center gap-xs font-label text-label-md uppercase">
+            <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+            <span id="auth-modal-title">CLOUD SYNC</span>
+          </span>
+          <button type="button" id="auth-modal-close" aria-label="Close sign in dialog" class="w-9 h-9 border border-ink flex items-center justify-center hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <form id="auth-form" class="flex flex-col gap-md px-lg py-lg" novalidate>
+          <p class="font-label text-label-sm uppercase opacity-70 leading-relaxed">
+            <span id="auth-mode-label">SIGN IN</span> TO SYNC YOUR DECK, STORIES &amp; STREAK ACROSS DEVICES.
+          </p>
+          <label class="flex flex-col gap-xs">
+            <span class="font-label text-label-sm uppercase opacity-75">EMAIL</span>
+            <input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
+          </label>
+          <label class="flex flex-col gap-xs">
+            <span class="font-label text-label-sm uppercase opacity-75">PASSWORD</span>
+            <input id="auth-password" type="password" autocomplete="current-password" required minlength="6" placeholder="MIN. 6 CHARACTERS" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
+          </label>
+          <div id="auth-error" class="hidden px-sm py-xs border border-signal text-signal font-label text-label-sm uppercase leading-relaxed"></div>
+          <button id="auth-submit" type="submit" class="w-full py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">SIGN IN</button>
+          <button id="auth-switch" type="button" class="font-label text-label-sm uppercase underline cursor-pointer text-left">NO ACCOUNT? CREATE ONE</button>
+        </form>
+
+        <div class="border-t border-ink px-lg py-md font-label text-label-sm uppercase opacity-60 leading-relaxed">
+          ANONYMOUS USE STAYS LOCAL. SIGNING IN CLAIMS YOUR CURRENT DECK.
+        </div>
+      </div>
+    </div>
+
     <!-- MINIMALIST FOOTER -->
     <footer class="border-t border-ink bg-paper text-ink mt-auto">
       <div class="max-w-[1280px] mx-auto px-md lg:px-2xl py-lg flex flex-wrap items-center justify-between gap-md font-label text-label-sm uppercase opacity-75">
@@ -660,6 +698,12 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
   <script>
     (function () {
       const STORAGE_KEY = 'kiroshi_zh_dashboard_v2';
+      const USER_STORAGE_PREFIX = 'kiroshi_zh_dashboard_v2_u_';
+      const ANON_CLAIM_KEY = 'kiroshi_anon_claim_v1';
+
+      // Anonymous state always lives at the base key. Signed-in state lives at
+      // a per-user key so one account can never read or claim another's cache.
+      let activeStateStorageKey = STORAGE_KEY;
 
       function safeReadStorage() {
         try {
@@ -672,7 +716,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       function safeWriteStorage(data) {
         try {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+          window.localStorage.setItem(activeStateStorageKey, JSON.stringify(data));
         } catch (e) {}
       }
 
@@ -702,6 +746,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         { id: 'w23', hanzi: '轮廓', pinyin: 'lún kuò', hsk: 6, pos: 'NOUN', meaning: 'Outline; silhouette; contour.', example: '夜色中可以看到建筑的轮廓。', cloze: '夜色中可以看到建筑的 [ ___ ]。' },
         { id: 'w24', hanzi: '秩序', pinyin: 'zhì xù', hsk: 6, pos: 'NOUN', meaning: 'Order; sequence; discipline.', example: '网格系统建立了视觉秩序。', cloze: '网格系统建立了视觉 [ ___ ]。' }
       ];
+      // Pristine word bank, used to rebuild DICTIONARY when the active account
+      // changes so one user's custom words never leak into another's view.
+      const BASE_DICTIONARY = DICTIONARY.slice();
 
       const STORIES = [
         {
@@ -854,7 +901,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         customWords: [],
         streak: 1,
         lastActiveDate: '',
-        pinyinOn: true
+        pinyinOn: true,
+        hskLevel: 1
       };
 
       function localDateKey(d) {
@@ -867,6 +915,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       function validateState(raw) {
         const out = Object.assign({}, defaultState);
+        // Never share array references with the pristine baseline: callers
+        // mutate state arrays in place, which would corrupt defaultState.
+        out.savedIds = defaultState.savedIds.slice();
+        out.masteredIds = defaultState.masteredIds.slice();
+        out.readStoryIds = defaultState.readStoryIds.slice();
+        out.watchedVideoIds = defaultState.watchedVideoIds.slice();
+        out.customWords = defaultState.customWords.slice();
         if (!raw || typeof raw !== 'object') return out;
         const arrayFields = ['savedIds', 'masteredIds', 'readStoryIds', 'watchedVideoIds'];
         arrayFields.forEach(f => {
@@ -886,6 +941,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         }
         if (typeof raw.lastActiveDate === 'string') out.lastActiveDate = raw.lastActiveDate;
         if (typeof raw.pinyinOn === 'boolean') out.pinyinOn = raw.pinyinOn;
+        if (typeof raw.hskLevel === 'number' && raw.hskLevel >= 1 && raw.hskLevel <= 6) out.hskLevel = Math.floor(raw.hskLevel);
         if (typeof raw.activeView === 'string' && ['dashboard', 'dictionary', 'saved', 'reading', 'videos'].includes(raw.activeView)) {
           out.activeView = raw.activeView;
         }
@@ -964,6 +1020,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       function saveState() {
         safeWriteStorage(state);
+        if (typeof window.__kiroshiOnStateChange === 'function') {
+          try { window.__kiroshiOnStateChange(state); } catch (e) {}
+        }
         renderDashboard();
         updateHeaderBadges();
       }
@@ -1622,7 +1681,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       });
 
       document.getElementById('dict-search').addEventListener('input', (e) => { dictSearchQuery = e.target.value; renderDictionary(); });
-      document.querySelectorAll('.dict-filter-btn').forEach(btn => btn.addEventListener('click', () => { dictFilterHsk = btn.getAttribute('data-hsk'); renderDictionary(); }));
+      document.querySelectorAll('.dict-filter-btn').forEach(btn => btn.addEventListener('click', () => { dictFilterHsk = btn.getAttribute('data-hsk'); if (dictFilterHsk !== 'ALL') state.hskLevel = Number(dictFilterHsk); renderDictionary(); saveState(); }));
       document.querySelectorAll('.study-tab').forEach(tab => tab.addEventListener('click', () => { activeStudyMode = tab.getAttribute('data-study-mode'); renderSavedView(); }));
       document.querySelectorAll('.saved-filter-btn').forEach(btn => btn.addEventListener('click', () => { savedFilter = btn.getAttribute('data-saved-filter'); renderSavedBank(); }));
 
@@ -1698,6 +1757,1074 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       document.querySelectorAll('.video-filter-btn').forEach(btn => btn.addEventListener('click', () => { videoFilterHsk = btn.getAttribute('data-vhsk'); renderVideosView(); }));
       document.getElementById('btn-mark-watched').addEventListener('click', () => { const idx = state.watchedVideoIds.indexOf(activeVideoId); if (idx === -1) { state.watchedVideoIds.push(activeVideoId); touchStreak(); } else state.watchedVideoIds.splice(idx, 1); saveState(); renderVideosView(); });
+
+      // ============================================================
+      // SUPABASE AUTH + CLOUD SYNC LAYER
+      // Local-first: every mutation already applied to localStorage.
+      // This layer mirrors deltas to Supabase when signed in.
+      // ============================================================
+      const SUPABASE_URL = 'https://pwezmenywetxfxzwhase.supabase.co';
+      const SUPABASE_KEY = 'sb_publishable_NZV-Coy9AJEr6xBltqTdwg_zHg_n9Zd';
+      const SYNC_DEBOUNCE_MS = 500;
+
+      let supaClient = null;
+      let supaLoadPromise = null;
+      let currentUser = null;
+      let authMode = 'signin';
+      let flushTimer = null;
+      let flushing = false;
+      let retryDelay = SYNC_DEBOUNCE_MS;
+      let pullInFlight = false;
+      let lastSnap = null;
+      let pending = {};
+      let entityTs = {};
+      let tombstones = {};
+      let flushDone = Promise.resolve();
+
+      function userKey(base) {
+        return base + '_' + (currentUser ? currentUser.id : 'anon');
+      }
+
+      // Per-user state lives at a distinct key; anonymous state stays at base.
+      function stateKeyForUser(user) {
+        return user ? USER_STORAGE_PREFIX + user.id : STORAGE_KEY;
+      }
+
+      function storageHas(key) {
+        try { return window.localStorage.getItem(key) !== null; } catch (e) { return false; }
+      }
+
+      function cloneState(s) {
+        try { return JSON.parse(JSON.stringify(s)); } catch (e) { return validateState(s); }
+      }
+
+      function readJson(key, fallback) {
+        try {
+          const raw = window.localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function writeJson(key, value) {
+        try { window.localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+      }
+
+      function loadSyncScopedState() {
+        pending = currentUser ? readJson(userKey('kiroshi_pending'), {}) : {};
+        entityTs = currentUser ? readJson(userKey('kiroshi_entity_ts'), {}) : {};
+        tombstones = currentUser ? readJson(userKey('kiroshi_tombstones'), {}) : {};
+      }
+
+      function persistPending() { if (currentUser) writeJson(userKey('kiroshi_pending'), pending); }
+      function persistEntityTs() { if (currentUser) writeJson(userKey('kiroshi_entity_ts'), entityTs); }
+      function persistTombstones() { if (currentUser) writeJson(userKey('kiroshi_tombstones'), tombstones); }
+
+      // ---------- account isolation ----------
+      // Every state swap bumps syncEpoch so in-flight callbacks from the
+      // previous account can never mutate the new account's state or queue.
+      let syncEpoch = 0;
+      let flushToken = 0;
+
+      function cancelScheduledFlush() {
+        if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+      }
+
+      function rebuildDictionary() {
+        DICTIONARY.length = 0;
+        BASE_DICTIONARY.forEach((w) => DICTIONARY.push(w));
+        (state.customWords || []).forEach((cw) => {
+          if (!DICTIONARY.some((d) => d.id === cw.id)) DICTIONARY.push(cw);
+        });
+      }
+
+      // Does the anonymous base state hold anything the user actually did?
+      // (Boot itself writes a default deck, so mere key existence is not proof.)
+      function hasUserAuthoredData(raw) {
+        if (!raw || typeof raw !== 'object') return false;
+        const s = validateState(raw);
+        const sameSet = (a, b) => a.slice().sort().join(',') === b.slice().sort().join(',');
+        if (s.customWords.length > 0) return true;
+        if (!sameSet(s.savedIds, defaultState.savedIds)) return true;
+        if (!sameSet(s.masteredIds, defaultState.masteredIds)) return true;
+        if (!sameSet(s.readStoryIds, defaultState.readStoryIds)) return true;
+        if (s.watchedVideoIds.length > 0) return true;
+        if (s.hskLevel !== defaultState.hskLevel) return true;
+        if (s.pinyinOn !== defaultState.pinyinOn) return true;
+        return false;
+      }
+
+      // Swap the active state object + storage scope and reset mutation diffing,
+      // so a transition is never mistaken for a user edit.
+      function activateState(nextState, storageKey) {
+        activeStateStorageKey = storageKey;
+        state = validateState(nextState);
+        rebuildDictionary();
+        lastSnap = snapshotOf(state);
+        closeWordDrawer();
+        setView(state.activeView || 'dashboard');
+        updateHeaderBadges();
+      }
+
+      function loadSupabase() {
+        if (supaClient) return Promise.resolve(supaClient);
+        if (supaLoadPromise) return supaLoadPromise;
+        supaLoadPromise = import('https://esm.sh/@supabase/supabase-js@2')
+          .then((mod) => {
+            const factory = mod.createClient || (mod.default && mod.default.createClient);
+            if (!factory) return null;
+            supaClient = factory(SUPABASE_URL, SUPABASE_KEY, {
+              auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+            });
+            window.__kiroshiSupabase = supaClient;
+            return supaClient;
+          })
+          .catch(() => null)
+          .then((client) => {
+            // Allow a later retry (e.g. after reconnect) instead of caching failure.
+            if (!client) supaLoadPromise = null;
+            return client;
+          });
+        return supaLoadPromise;
+      }
+      // Expose readiness for diagnostics / tests without blocking the UI.
+      window.__kiroshiSupabaseReady = loadSupabase();
+
+      // ---------- queue ----------
+      function enqueue(key, kind, payload, ts) {
+        if (!currentUser) return;
+        pending[key] = { kind: kind, payload: payload, ts: ts };
+        persistPending();
+        scheduleFlush();
+      }
+
+      function scheduleFlush(delayMs) {
+        if (!currentUser) return;
+        if (flushTimer) return;
+        const wait = typeof delayMs === 'number' ? delayMs : SYNC_DEBOUNCE_MS;
+        flushTimer = setTimeout(() => {
+          flushTimer = null;
+          flushQueue();
+        }, wait);
+      }
+
+      function flushQueue() {
+        if (!currentUser) return Promise.resolve();
+        if (flushing) return flushDone;
+        const keys = Object.keys(pending);
+        if (keys.length === 0) return Promise.resolve();
+        const client = supaClient;
+        if (!client) {
+          // Don't spin: the queue is already persisted, and we retry on the next
+          // mutation, on reconnect, or on reload.
+          loadSupabase().then((c) => { if (c) scheduleFlush(); }).catch(() => {});
+          return Promise.resolve();
+        }
+        flushing = true;
+
+        // Capture identity at job creation. If the account changes mid-flight,
+        // results must not touch the new account's queue or UI.
+        const epoch = syncEpoch;
+        const token = ++flushToken;
+        const userId = currentUser.id;
+        const sameScope = () => token === flushToken && epoch === syncEpoch;
+
+        const jobs = keys.map((key) => {
+          const item = pending[key];
+          const parts = key.split(':');
+          const entity = parts[0];
+          const id = parts.slice(1).join(':');
+          const iso = new Date(item.ts).toISOString();
+          let q;
+          if (entity === 'settings') {
+            // No auto-created settings row (no signup trigger in the live schema),
+            // so always upsert on the user_id primary key.
+            q = client.from('settings').upsert({
+              user_id: userId,
+              hsk_level: clampHsk(item.payload.hsk_level),
+              pinyin_on: !!item.payload.pinyin_on,
+              active_view: item.payload.active_view || 'dashboard',
+              updated_at: iso
+            }, { onConflict: 'user_id' });
+          } else if (item.kind === 'delete') {
+            // Soft delete: send a tombstone UPSERT instead of a physical DELETE.
+            // A DELETE leaves nothing for delta pulls, so an offline device could
+            // re-upsert the row and resurrect it. Keeping the row with deleted_at
+            // set means every device converges, and 0003's LWW guard rejects any
+            // stale re-upsert that is not newer than the tombstone.
+            if (entity === 'saved_words') {
+              q = client.from('saved_words').upsert({
+                user_id: userId, word_id: id,
+                status: (item.payload && item.payload.status) || 'learning',
+                deleted_at: iso, updated_at: iso
+              }, { onConflict: 'user_id,word_id' });
+            } else if (entity === 'custom_words') {
+              // hanzi/pinyin/meaning are NOT NULL, so carry the snapshot captured
+              // at delete time; fall back to safe placeholders if it is missing.
+              const p = item.payload || {};
+              q = client.from('custom_words').upsert({
+                user_id: userId,
+                id: id,
+                hanzi: typeof p.hanzi === 'string' ? p.hanzi : '',
+                pinyin: p.pinyin || '',
+                hsk: clampHsk(p.hsk),
+                meaning: p.meaning || '',
+                example: p.example || '',
+                cloze: p.cloze || '',
+                deleted_at: iso, updated_at: iso
+              }, { onConflict: 'user_id,id' });
+            } else if (entity === 'read_stories') {
+              q = client.from('read_stories').upsert({
+                user_id: userId, story_id: id, read_at: iso, deleted_at: iso, updated_at: iso
+              }, { onConflict: 'user_id,story_id' });
+            } else if (entity === 'watched_videos') {
+              q = client.from('watched_videos').upsert({
+                user_id: userId, video_id: id, watched_at: iso, deleted_at: iso, updated_at: iso
+              }, { onConflict: 'user_id,video_id' });
+            } else {
+              return Promise.resolve();
+            }
+          } else if (entity === 'saved_words') {
+            q = client.from('saved_words').upsert({
+              user_id: userId, word_id: id, status: item.payload.status,
+              deleted_at: null, updated_at: iso
+            }, { onConflict: 'user_id,word_id' });
+          } else if (entity === 'custom_words') {
+            // custom_words PK is (user_id, id); hanzi/pinyin/meaning are NOT NULL.
+            q = client.from('custom_words').upsert({
+              user_id: userId,
+              id: id,
+              hanzi: item.payload.hanzi,
+              pinyin: item.payload.pinyin || '',
+              hsk: clampHsk(item.payload.hsk),
+              meaning: item.payload.meaning || '',
+              example: item.payload.example || '',
+              cloze: item.payload.cloze || '',
+              deleted_at: null, updated_at: iso
+            }, { onConflict: 'user_id,id' });
+          } else if (entity === 'read_stories') {
+            q = client.from('read_stories').upsert({
+              user_id: userId, story_id: id, read_at: iso, deleted_at: null, updated_at: iso
+            }, { onConflict: 'user_id,story_id' });
+          } else if (entity === 'watched_videos') {
+            q = client.from('watched_videos').upsert({
+              user_id: userId, video_id: id, watched_at: iso, deleted_at: null, updated_at: iso
+            }, { onConflict: 'user_id,video_id' });
+          } else {
+            return Promise.resolve();
+          }
+          return Promise.resolve(q).then(
+            (res) => {
+              if (res && res.error) throw res.error;
+              // Only clear if same account and it was not replaced in flight.
+              if (sameScope() && pending[key] && pending[key].ts === item.ts) delete pending[key];
+            },
+            (err) => { throw err; }
+          );
+        });
+
+        flushDone = Promise.allSettled(jobs).then(() => {
+          if (!sameScope()) return;
+          persistPending();
+          flushing = false;
+          const remaining = Object.keys(pending).length;
+          if (remaining > 0) {
+            // Back off so a permanently malformed/forbidden mutation cannot
+            // hammer the network every 500ms. Reset on any successful drain.
+            scheduleFlush(retryDelay);
+            retryDelay = Math.min(retryDelay * 2, 60000);
+          } else {
+            retryDelay = SYNC_DEBOUNCE_MS;
+          }
+        }).catch(() => {
+          if (sameScope()) flushing = false;
+        });
+        return flushDone;
+      }
+
+      // Deterministic account-transition sync: push what we already have, wait
+      // for the drain, only then pull. Prevents a first-login pull/push race.
+      function flushThenPull(epoch) {
+        const attempt = (n) => {
+          if (epoch !== syncEpoch) return Promise.resolve();
+          return flushQueue().then(() => {
+            if (epoch !== syncEpoch) return;
+            if (Object.keys(pending).length > 0 && supaClient && n < 4) {
+              return new Promise((r) => setTimeout(r, 250)).then(() => attempt(n + 1));
+            }
+            if (epoch !== syncEpoch) return;
+            return pullDeltas(false, epoch);
+          });
+        };
+        return attempt(0).catch(() => {});
+      }
+
+      // ---------- mutation diffing ----------
+      function snapshotOf(s) {
+        // Full custom-word payloads are kept alongside the id list so a delete
+        // can enqueue a valid tombstone (hanzi/pinyin/meaning are NOT NULL) even
+        // though the local entry is already gone by the time the queue flushes.
+        const customDefs = {};
+        (s.customWords || []).forEach((c) => {
+          customDefs[c.id] = {
+            hanzi: c.hanzi,
+            pinyin: c.pinyin || '',
+            hsk: clampHsk(c.hsk),
+            meaning: c.meaning || '',
+            example: c.example || '',
+            cloze: c.cloze || ''
+          };
+        });
+        return {
+          saved: s.savedIds.slice(),
+          mastered: s.masteredIds.slice(),
+          read: s.readStoryIds.slice(),
+          watched: s.watchedVideoIds.slice(),
+          custom: s.customWords.map((c) => c.id),
+          customDefs: customDefs,
+          pinyin: s.pinyinOn,
+          hsk: s.hskLevel,
+          view: s.activeView
+        };
+      }
+
+      function desiredWordMap(s) {
+        const map = {};
+        const mastered = Array.isArray(s.masteredIds) ? s.masteredIds : [];
+        (s.savedIds || []).forEach((id) => {
+          map[id] = mastered.indexOf(id) !== -1 ? 'mastered' : 'learning';
+        });
+        return map;
+      }
+
+      function clampHsk(v) {
+        const n = Math.floor(Number(v));
+        return n >= 1 && n <= 6 ? n : 1;
+      }
+
+      // Monotonic per-entity timestamp. Date.now() can repeat (or even go
+      // backwards on clock skew), and 0003's server guard rejects equal
+      // timestamps, so a delete followed by an immediate re-add must advance.
+      function nextTs(key) {
+        return Math.max(Date.now(), (entityTs[key] || 0) + 1, (tombstones[key] || 0) + 1);
+      }
+
+      function setDiff(prevArr, nextArr) {
+        const added = nextArr.filter((x) => prevArr.indexOf(x) === -1);
+        const removed = prevArr.filter((x) => nextArr.indexOf(x) === -1);
+        return { added: added, removed: removed };
+      }
+
+      function handleStateChange(nextState) {
+        const next = snapshotOf(nextState);
+        if (!lastSnap) { lastSnap = next; return; }
+        const prev = lastSnap;
+        lastSnap = next;
+        if (!currentUser) return;
+
+        const now = Date.now();
+
+        const prevWords = desiredWordMap({ savedIds: prev.saved, masteredIds: prev.mastered });
+        const nextWords = desiredWordMap({ savedIds: next.saved, masteredIds: next.mastered });
+        const wordIds = Object.keys(Object.assign({}, prevWords, nextWords));
+        wordIds.forEach((id) => {
+          const before = prevWords[id];
+          const after = nextWords[id];
+          if (before === after) return;
+          const key = 'saved_words:' + id;
+          const ts = nextTs(key);
+          entityTs[key] = ts;
+          if (!after) {
+            tombstones[key] = ts;
+            // Tombstone snapshot: the row is gone locally, but the flush still
+            // needs a non-null status to write a valid tombstone row.
+            enqueue(key, 'delete', { status: before || 'learning' }, ts);
+          } else {
+            delete tombstones[key];
+            enqueue(key, 'upsert', { status: after }, ts);
+          }
+        });
+
+        const customById = {};
+        nextState.customWords.forEach((c) => { customById[c.id] = c; });
+        const customDiff = setDiff(prev.custom, next.custom);
+        customDiff.added.forEach((id) => {
+          const cw = customById[id] || DICTIONARY.find((d) => d.id === id);
+          if (!cw) return;
+          const key = 'custom_words:' + id;
+          const ts = nextTs(key);
+          entityTs[key] = ts;
+          delete tombstones[key];
+          enqueue(key, 'upsert', {
+            hanzi: cw.hanzi,
+            pinyin: cw.pinyin || '', hsk: clampHsk(cw.hsk), meaning: cw.meaning || '',
+            example: cw.example || '', cloze: cw.cloze || ''
+          }, ts);
+        });
+        customDiff.removed.forEach((id) => {
+          const key = 'custom_words:' + id;
+          const ts = nextTs(key);
+          entityTs[key] = ts;
+          tombstones[key] = ts;
+          // Tombstone snapshot from the pre-delete snapshot, falling back to the
+          // dictionary/state copy if the snapshot somehow lacks the payload.
+          const def = (prev.customDefs && prev.customDefs[id]) || customById[id] ||
+            DICTIONARY.find((d) => d.id === id);
+          enqueue(key, 'delete', def ? {
+            hanzi: def.hanzi,
+            pinyin: def.pinyin || '', hsk: clampHsk(def.hsk), meaning: def.meaning || '',
+            example: def.example || '', cloze: def.cloze || ''
+          } : null, ts);
+        });
+
+        const readDiff = setDiff(prev.read, next.read);
+        readDiff.added.forEach((id) => {
+          const key = 'read_stories:' + id;
+          const ts = nextTs(key);
+          entityTs[key] = ts; delete tombstones[key];
+          enqueue(key, 'upsert', null, ts);
+        });
+        readDiff.removed.forEach((id) => {
+          const key = 'read_stories:' + id;
+          const ts = nextTs(key);
+          entityTs[key] = ts; tombstones[key] = ts;
+          enqueue(key, 'delete', null, ts);
+        });
+
+        const watchDiff = setDiff(prev.watched, next.watched);
+        watchDiff.added.forEach((id) => {
+          const key = 'watched_videos:' + id;
+          const ts = nextTs(key);
+          entityTs[key] = ts; delete tombstones[key];
+          enqueue(key, 'upsert', null, ts);
+        });
+        watchDiff.removed.forEach((id) => {
+          const key = 'watched_videos:' + id;
+          const ts = nextTs(key);
+          entityTs[key] = ts; tombstones[key] = ts;
+          enqueue(key, 'delete', null, ts);
+        });
+
+        if (prev.pinyin !== next.pinyin || prev.hsk !== next.hsk || prev.view !== next.view) {
+          entityTs['settings'] = now;
+          enqueue('settings', 'upsert', {
+            hsk_level: Number(next.hsk) || 1,
+            pinyin_on: !!next.pinyin,
+            active_view: next.view
+          }, now);
+        }
+
+        persistEntityTs();
+        persistTombstones();
+      }
+
+      // ---------- conflict resolution / applying remote ----------
+      function isStale(key, remoteIso) {
+        const remoteTs = Date.parse(remoteIso) || 0;
+        const localTs = entityTs[key] || 0;
+        const tombTs = tombstones[key] || 0;
+        return Math.max(localTs, tombTs) > remoteTs;
+      }
+
+      function applyRemote(rowsSaved, rowsCustom, rowsRead, rowsWatched, settingsRow, streaksRow) {
+        let changed = false;
+
+        (rowsSaved || []).forEach((row) => {
+          const key = 'saved_words:' + row.word_id;
+          if (isStale(key, row.updated_at)) return;
+          const ts = Date.parse(row.updated_at) || Date.now();
+          const has = state.savedIds.indexOf(row.word_id) !== -1;
+          if (row.deleted_at) {
+            // Tombstone: drop the local entry but KEEP the timestamp so a stale
+            // server row fetched later can never resurrect it.
+            entityTs[key] = ts;
+            tombstones[key] = ts;
+            if (has) {
+              state.savedIds = state.savedIds.filter((x) => x !== row.word_id); changed = true;
+            }
+            if (state.masteredIds.indexOf(row.word_id) !== -1) {
+              state.masteredIds = state.masteredIds.filter((x) => x !== row.word_id); changed = true;
+            }
+            return;
+          }
+          delete tombstones[key];
+          if (!has) { state.savedIds.push(row.word_id); changed = true; }
+          const isMastered = state.masteredIds.indexOf(row.word_id) !== -1;
+          if (row.status === 'mastered' && !isMastered) { state.masteredIds.push(row.word_id); changed = true; }
+          if (row.status !== 'mastered' && isMastered) {
+            state.masteredIds = state.masteredIds.filter((x) => x !== row.word_id); changed = true;
+          }
+          entityTs[key] = ts;
+        });
+
+        (rowsCustom || []).forEach((row) => {
+          const id = 'custom_' + row.hanzi;
+          // Match on the app's stable id convention (and fall back to hanzi) so a
+          // server-generated UUID can never create a duplicate local entry.
+          let cw = DICTIONARY.find((d) => d.id === id
+            || d.id === row.id
+            || (d.hanzi === row.hanzi && String(d.id).indexOf('custom_') === 0));
+          const localId = cw ? cw.id : id;
+          const key = 'custom_words:' + localId;
+          if (isStale(key, row.updated_at)) return;
+          const ts = Date.parse(row.updated_at) || Date.now();
+          if (row.deleted_at) {
+            entityTs[key] = ts;
+            tombstones[key] = ts;
+            if (row.id && row.id !== localId) { entityTs['custom_words:' + row.id] = ts; tombstones['custom_words:' + row.id] = ts; }
+            if (cw) {
+              DICTIONARY.splice(DICTIONARY.indexOf(cw), 1);
+              state.customWords = state.customWords.filter((c) => c.id !== cw.id);
+              // A custom word can also sit in the deck; without its definition it
+              // cannot render, so drop the dangling references too.
+              if (state.savedIds.indexOf(cw.id) !== -1) {
+                state.savedIds = state.savedIds.filter((x) => x !== cw.id);
+              }
+              if (state.masteredIds.indexOf(cw.id) !== -1) {
+                state.masteredIds = state.masteredIds.filter((x) => x !== cw.id);
+              }
+              changed = true;
+            }
+            return;
+          }
+          delete tombstones[key];
+          const payload = {
+            id: localId, hanzi: row.hanzi, pinyin: row.pinyin || '',
+            hsk: row.hsk || 1, pos: 'WORD',
+            meaning: row.meaning || 'Saved from reading.',
+            example: row.example || '', cloze: row.cloze || ''
+          };
+          if (!cw) { DICTIONARY.push(payload); state.customWords.push(payload); changed = true; }
+          entityTs[key] = ts;
+          // Also stamp the server id so later UUID-keyed pulls stay consistent.
+          if (row.id && row.id !== localId) entityTs['custom_words:' + row.id] = ts;
+        });
+
+        (rowsRead || []).forEach((row) => {
+          const key = 'read_stories:' + row.story_id;
+          if (isStale(key, row.updated_at || row.read_at)) return;
+          const ts = Date.parse(row.updated_at || row.read_at) || Date.now();
+          if (row.deleted_at) {
+            entityTs[key] = ts;
+            tombstones[key] = ts;
+            if (state.readStoryIds.indexOf(row.story_id) !== -1) {
+              state.readStoryIds = state.readStoryIds.filter((x) => x !== row.story_id); changed = true;
+            }
+            return;
+          }
+          delete tombstones[key];
+          if (state.readStoryIds.indexOf(row.story_id) === -1) { state.readStoryIds.push(row.story_id); changed = true; }
+          entityTs[key] = ts;
+        });
+
+        (rowsWatched || []).forEach((row) => {
+          const key = 'watched_videos:' + row.video_id;
+          if (isStale(key, row.updated_at || row.watched_at)) return;
+          const ts = Date.parse(row.updated_at || row.watched_at) || Date.now();
+          if (row.deleted_at) {
+            entityTs[key] = ts;
+            tombstones[key] = ts;
+            if (state.watchedVideoIds.indexOf(row.video_id) !== -1) {
+              state.watchedVideoIds = state.watchedVideoIds.filter((x) => x !== row.video_id); changed = true;
+            }
+            return;
+          }
+          delete tombstones[key];
+          if (state.watchedVideoIds.indexOf(row.video_id) === -1) { state.watchedVideoIds.push(row.video_id); changed = true; }
+          entityTs[key] = ts;
+        });
+
+        if (settingsRow) {
+          const key = 'settings';
+          const remoteTs = Date.parse(settingsRow.updated_at) || 0;
+          if ((entityTs[key] || 0) <= remoteTs) {
+            if (typeof settingsRow.pinyin_on === 'boolean' && settingsRow.pinyin_on !== state.pinyinOn) {
+              state.pinyinOn = settingsRow.pinyin_on; changed = true;
+            }
+            if (settingsRow.hsk_level && settingsRow.hsk_level !== state.hskLevel && settingsRow.hsk_level >= 1 && settingsRow.hsk_level <= 6) {
+              state.hskLevel = settingsRow.hsk_level; changed = true;
+            }
+            entityTs[key] = remoteTs;
+          }
+        }
+
+        if (streaksRow && typeof streaksRow.current === 'number') {
+          const remoteTs = Date.parse(streaksRow.updated_at || streaksRow.last_active_date || '') || 0;
+          if (remoteTs >= (entityTs['streak'] || 0)) {
+            if (state.streak !== streaksRow.current) { state.streak = streaksRow.current; changed = true; }
+            if (streaksRow.last_active_date) state.lastActiveDate = streaksRow.last_active_date;
+            entityTs['streak'] = remoteTs;
+          }
+        }
+
+        persistEntityTs();
+        persistTombstones();
+        if (changed) {
+          safeWriteStorage(state);
+          lastSnap = snapshotOf(state);
+          renderDashboard();
+          updateHeaderBadges();
+          if (state.activeView === 'reading') renderReadingView();
+          if (state.activeView === 'saved') renderSavedView();
+          if (state.activeView === 'videos') renderVideosView();
+        }
+      }
+
+      // ---------- pull ----------
+      function pullDeltas(forceAll, epochArg) {
+        if (!currentUser || !supaClient || pullInFlight) return Promise.resolve();
+        const epoch = typeof epochArg === 'number' ? epochArg : syncEpoch;
+        pullInFlight = true;
+        const sinceKey = userKey('kiroshi_last_sync');
+        const lastSync = forceAll ? null : readJson(sinceKey, null);
+        const c = supaClient;
+        // Live schema exposes one delta endpoint: get_user_state(since timestamptz).
+        return Promise.resolve(c.rpc('get_user_state', lastSync ? { since: lastSync } : {}))
+          .then((res) => {
+            // A response from a previous account must never touch this one.
+            if (epoch !== syncEpoch) return;
+            if (!res || res.error || !res.data) return;
+            const doc = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+            applyRemote(
+              doc.saved_words || [],
+              doc.custom_words || [],
+              doc.read_stories || [],
+              doc.watched_videos || [],
+              doc.settings || null,
+              doc.streaks || null
+            );
+            // server_time is authoritative for the cursor, so nothing is skipped.
+            const cursor = doc.server_time || new Date().toISOString();
+            writeJson(sinceKey, cursor);
+          })
+          .catch(() => {})
+          .then(() => { if (epoch === syncEpoch) pullInFlight = false; });
+      }
+
+      function enqueueMissingLocal() {
+        const now = Date.now();
+        state.savedIds.forEach((id) => {
+          const key = 'saved_words:' + id;
+          if (!entityTs[key] && !pending[key]) {
+            entityTs[key] = now;
+            enqueue(key, 'upsert', { status: state.masteredIds.indexOf(id) !== -1 ? 'mastered' : 'learning' }, now);
+          }
+        });
+        state.customWords.forEach((cw) => {
+          const key = 'custom_words:' + cw.id;
+          if (!entityTs[key] && !pending[key]) {
+            entityTs[key] = now;
+            enqueue(key, 'upsert', {
+              hanzi: cw.hanzi,
+              pinyin: cw.pinyin || '', hsk: clampHsk(cw.hsk), meaning: cw.meaning || '',
+              example: cw.example || '', cloze: cw.cloze || ''
+            }, now);
+          }
+        });
+        state.readStoryIds.forEach((id) => {
+          const key = 'read_stories:' + id;
+          if (!entityTs[key] && !pending[key]) { entityTs[key] = now; enqueue(key, 'upsert', null, now); }
+        });
+        state.watchedVideoIds.forEach((id) => {
+          const key = 'watched_videos:' + id;
+          if (!entityTs[key] && !pending[key]) { entityTs[key] = now; enqueue(key, 'upsert', null, now); }
+        });
+        persistEntityTs();
+      }
+
+      function claimLocalState(sourceState) {
+        if (!currentUser) return;
+        // Claim exactly one genuinely anonymous deck, once per browser.
+        // Snapshot BEFORE switching scopes; the marker is written before the
+        // cache so a crash mid-claim can never cause a second claim.
+        const snap = cloneState(sourceState || state);
+        const now = Date.now();
+        const claimedUserId = currentUser.id;
+        writeJson(ANON_CLAIM_KEY, { claimed: true, userId: claimedUserId, at: now });
+        activateState(snap, stateKeyForUser(currentUser));
+        // Persist the claimed deck into this user's cache immediately.
+        safeWriteStorage(state);
+        state.savedIds.forEach((id) => {
+          entityTs['saved_words:' + id] = now;
+          enqueue('saved_words:' + id, 'upsert', { status: state.masteredIds.indexOf(id) !== -1 ? 'mastered' : 'learning' }, now);
+        });
+        state.customWords.forEach((cw) => {
+          entityTs['custom_words:' + cw.id] = now;
+          enqueue('custom_words:' + cw.id, 'upsert', {
+            hanzi: cw.hanzi,
+            pinyin: cw.pinyin || '', hsk: clampHsk(cw.hsk), meaning: cw.meaning || '',
+            example: cw.example || '', cloze: cw.cloze || ''
+          }, now);
+        });
+        state.readStoryIds.forEach((id) => { entityTs['read_stories:' + id] = now; enqueue('read_stories:' + id, 'upsert', null, now); });
+        state.watchedVideoIds.forEach((id) => { entityTs['watched_videos:' + id] = now; enqueue('watched_videos:' + id, 'upsert', null, now); });
+        entityTs['settings'] = now;
+        enqueue('settings', 'upsert', {
+          hsk_level: state.hskLevel || 1, pinyin_on: !!state.pinyinOn, active_view: state.activeView || 'dashboard'
+        }, now);
+        persistEntityTs();
+        writeJson(userKey('kiroshi_claimed'), true);
+        // The anonymous deck has been transferred; do not keep showing it in the
+        // signed-out UI, and never let it be claimed by another account.
+        writeJson(STORAGE_KEY, defaultState);
+      }
+
+      // ---------- streak ----------
+      function syncStreak() {
+        if (!currentUser || !supaClient) return;
+        const today = localDateKey();
+        const key = userKey('kiroshi_streak_touch');
+        if (readJson(key, null) === today) return;
+        const c = supaClient;
+        const epoch = syncEpoch;
+        // Live touch_streak() takes NO arguments and computes the UTC date itself.
+        Promise.resolve(c.rpc('touch_streak'))
+          .then((res) => {
+            if (epoch !== syncEpoch) return;
+            if (!res || res.error) return;
+            writeJson(key, today);
+            const row = Array.isArray(res.data) ? res.data[0] : res.data;
+            if (row && typeof row.current === 'number') {
+              const remoteTs = Date.now();
+              if ((entityTs['streak'] || 0) <= remoteTs) {
+                state.streak = row.current;
+                if (row.last_active_date) state.lastActiveDate = row.last_active_date;
+                entityTs['streak'] = remoteTs;
+                persistEntityTs();
+                safeWriteStorage(state);
+                updateHeaderBadges();
+                renderDashboard();
+              }
+            }
+          })
+          .catch(() => {});
+      }
+
+      // ---------- auth lifecycle state ----------
+      // One boot path owns the initial identity: getSession() resolves it and
+      // onAuthStateChange only confirms it. See initAuth() for the rules.
+      let authBootDone = false;
+      let authBootSession = null;
+      let authReadyResolve = null;
+      const authReady = new Promise((resolve) => { authReadyResolve = resolve; });
+
+      function finishAuthBoot() {
+        if (authBootDone) return;
+        authBootDone = true;
+        if (authReadyResolve) authReadyResolve({ user: currentUser, session: authBootSession });
+      }
+
+      // Supabase persists its session as sb-<ref>-auth-token (possibly chunked).
+      function hasPersistedAuthToken() {
+        try {
+          return Object.keys(window.localStorage).some((k) => k.indexOf('-auth-token') !== -1);
+        } catch (e) { return false; }
+      }
+
+      function isTransientAuthError(err) {
+        if (!err) return false;
+        const status = err.status || err.statusCode;
+        if (status === 0 || status === 429 || status >= 500) return true;
+        const msg = String(err.message || err).toLowerCase();
+        return /fetch|network|timeout|timed out|offline|load failed|connection|abort|socket/.test(msg);
+      }
+
+      // Single funnel for every "we have a valid session" signal, so the UI,
+      // the session store and the per-user scope can never diverge.
+      function applySignedIn(session) {
+        if (!session || !session.user || !session.user.id) return;
+        authBootSession = session;
+        onSignedIn(session);
+        finishAuthBoot();
+      }
+
+      // ---------- auth UI ----------
+      function truncateEmail(email) {
+        const str = String(email || '');
+        if (str.length <= 20) return str;
+        const at = str.indexOf('@');
+        if (at > 12) return str.slice(0, 11) + '…' + str.slice(at);
+        return str.slice(0, 18) + '…';
+      }
+
+      function renderAuthUI() {
+        const desktop = document.getElementById('auth-slot-desktop');
+        const mobile = document.getElementById('auth-slot-mobile');
+        if (!desktop || !mobile) return;
+
+        if (currentUser) {
+          const email = currentUser.email || 'SIGNED IN';
+          desktop.innerHTML =
+            '<span class="font-label text-label-sm uppercase border border-ink px-sm py-xs max-w-[190px] truncate" title="' + esc(email) + '">' + esc(truncateEmail(email)) + '</span>' +
+            '<button type="button" data-auth-signout class="px-md py-sm bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">SIGN OUT</button>';
+          mobile.innerHTML =
+            '<span class="font-label text-label-sm uppercase border border-ink px-xs py-xs max-w-[84px] truncate" title="' + esc(email) + '">' + esc(truncateEmail(email)) + '</span>' +
+            '<button type="button" data-auth-signout class="px-xs py-xs bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">OUT</button>';
+        } else {
+          desktop.innerHTML =
+            '<button type="button" data-auth-open class="px-md py-sm bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">SIGN IN</button>';
+          mobile.innerHTML =
+            '<button type="button" data-auth-open class="px-sm py-xs bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">IN</button>';
+        }
+      }
+
+      function setAuthMode(mode) {
+        authMode = mode;
+        const label = document.getElementById('auth-mode-label');
+        const submit = document.getElementById('auth-submit');
+        const switcher = document.getElementById('auth-switch');
+        const pw = document.getElementById('auth-password');
+        if (label) label.textContent = mode === 'signup' ? 'CREATE ACCOUNT' : 'SIGN IN';
+        if (submit) submit.textContent = mode === 'signup' ? 'CREATE ACCOUNT' : 'SIGN IN';
+        if (switcher) switcher.textContent = mode === 'signup' ? 'ALREADY HAVE AN ACCOUNT? SIGN IN' : 'NO ACCOUNT? CREATE ONE';
+        if (pw) pw.setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
+        hideAuthError();
+      }
+
+      function showAuthError(msg) {
+        const el = document.getElementById('auth-error');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.remove('hidden');
+      }
+
+      function hideAuthError() {
+        const el = document.getElementById('auth-error');
+        if (el) el.classList.add('hidden');
+      }
+
+      function openAuthModal(mode) {
+        const backdrop = document.getElementById('auth-modal-backdrop');
+        if (!backdrop) return;
+        setAuthMode(mode || 'signin');
+        backdrop.classList.remove('hidden');
+        backdrop.classList.add('flex');
+        loadSupabase();
+        setTimeout(() => {
+          const email = document.getElementById('auth-email');
+          if (email) email.focus();
+        }, 30);
+      }
+
+      function closeAuthModal() {
+        const backdrop = document.getElementById('auth-modal-backdrop');
+        if (!backdrop) return;
+        backdrop.classList.add('hidden');
+        backdrop.classList.remove('flex');
+        hideAuthError();
+      }
+
+      function onSignedIn(session) {
+        if (!session || !session.user) return;
+        const nextUser = session.user;
+        if (currentUser && currentUser.id === nextUser.id) { renderAuthUI(); return; }
+
+        // Freeze the outgoing scope: any in-flight/queued work for the previous
+        // account must not bleed into the new one.
+        if (currentUser) {
+          try { safeWriteStorage(state); } catch (e) {}
+        }
+        syncEpoch++;
+        cancelScheduledFlush();
+        pullInFlight = false;
+        flushing = false;
+        flushDone = Promise.resolve();
+
+        currentUser = nextUser;
+        loadSyncScopedState();
+        renderAuthUI();
+
+        const userStateKey = stateKeyForUser(currentUser);
+        const hasCachedState = storageHas(userStateKey);
+        const claimMarker = readJson(ANON_CLAIM_KEY, null);
+        const anonRaw = readJson(STORAGE_KEY, null);
+        const canClaim = !hasCachedState
+          && !claimMarker
+          && hasUserAuthoredData(anonRaw);
+
+        if (canClaim) {
+          // Snapshot the anonymous deck BEFORE switching scopes, then claim once.
+          claimLocalState(state);
+        } else {
+          // Returning account (or fresh sign-in): load only this user's cache.
+          // Never the anonymous base, so B can never inherit A's deck.
+          const cached = hasCachedState ? readJson(userStateKey, null) : null;
+          activateState(cached || defaultState, userStateKey);
+        }
+
+        const epoch = syncEpoch;
+        // Deterministic: drain this user's queue first, then pull remote deltas.
+        flushThenPull(epoch).then(() => {
+          if (epoch !== syncEpoch) return;
+          syncStreak();
+          scheduleFlush();
+        });
+      }
+
+      function onSignedOut() {
+        // Idempotent: the explicit button handler and the auth event both fire.
+        if (!currentUser && activeStateStorageKey === STORAGE_KEY) { renderAuthUI(); return; }
+        const prevView = state.activeView;
+        if (currentUser) {
+          try { safeWriteStorage(state); } catch (e) {}
+        }
+        syncEpoch++;
+        cancelScheduledFlush();
+        pullInFlight = false;
+        flushing = false;
+        flushDone = Promise.resolve();
+        currentUser = null;
+        pending = {};
+        entityTs = {};
+        tombstones = {};
+        renderAuthUI();
+        // Switch back to the anonymous scope; never surface the prior deck.
+        const anon = validateState(readJson(STORAGE_KEY, null));
+        if (['dashboard', 'dictionary', 'saved', 'reading', 'videos'].indexOf(prevView) !== -1) {
+          anon.activeView = prevView;
+        }
+        activateState(anon, STORAGE_KEY);
+      }
+
+      function initAuth() {
+        renderAuthUI();
+        loadSupabase().then((client) => {
+          if (!client) { finishAuthBoot(); return; }
+          let initialSessionResolved = false;
+          try {
+            client.auth.onAuthStateChange((event, session) => {
+              if (event === 'INITIAL_SESSION' && !initialSessionResolved) return;
+              if (event === 'SIGNED_OUT') {
+                onSignedOut();
+                authBootSession = null;
+                finishAuthBoot();
+              } else if (session && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED')) {
+                applySignedIn(session);
+              }
+              // Transient null sessions and refresh errors never erase local work.
+            });
+          } catch (e) {}
+          Promise.resolve(client.auth.getSession()).then((res) => {
+            initialSessionResolved = true;
+            const session = res && res.data ? res.data.session : null;
+            if (session) applySignedIn(session);
+            else { onSignedOut(); finishAuthBoot(); }
+          }).catch(() => {
+            initialSessionResolved = true;
+            finishAuthBoot();
+          });
+        }).catch(() => { finishAuthBoot(); });
+      }
+
+      // ---------- auth event wiring ----------
+      document.addEventListener('click', (e) => {
+        if (e.target.closest('[data-auth-open]')) { openAuthModal('signin'); return; }
+        const outBtn = e.target.closest('[data-auth-signout]');
+        if (outBtn) {
+          const client = supaClient;
+          if (client) {
+            Promise.resolve(client.auth.signOut()).catch(() => {});
+          }
+          onSignedOut();
+          return;
+        }
+        if (e.target.id === 'auth-modal-backdrop') { closeAuthModal(); return; }
+        if (e.target.closest('#auth-modal-close')) { closeAuthModal(); return; }
+        if (e.target.closest('#auth-switch')) { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); return; }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const backdrop = document.getElementById('auth-modal-backdrop');
+        if (backdrop && !backdrop.classList.contains('hidden')) closeAuthModal();
+      });
+
+      const authForm = document.getElementById('auth-form');
+      if (authForm) {
+        authForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          hideAuthError();
+          const emailEl = document.getElementById('auth-email');
+          const pwEl = document.getElementById('auth-password');
+          const submitEl = document.getElementById('auth-submit');
+          const email = emailEl ? emailEl.value.trim() : '';
+          const password = pwEl ? pwEl.value : '';
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAuthError('ENTER A VALID EMAIL ADDRESS'); return; }
+          if (password.length < 6) { showAuthError('PASSWORD MUST BE AT LEAST 6 CHARACTERS'); return; }
+
+          const original = submitEl ? submitEl.textContent : '';
+          if (submitEl) { submitEl.disabled = true; submitEl.textContent = 'CONNECTING…'; }
+
+          loadSupabase().then((client) => {
+            if (!client) {
+              if (submitEl) { submitEl.disabled = false; submitEl.textContent = original; }
+              showAuthError('CLOUD UNAVAILABLE — YOU CAN KEEP USING THE APP OFFLINE');
+              return null;
+            }
+            const call = authMode === 'signup'
+              ? client.auth.signUp({ email: email, password: password })
+              : client.auth.signInWithPassword({ email: email, password: password });
+            return Promise.resolve(call).then((res) => {
+              if (submitEl) { submitEl.disabled = false; submitEl.textContent = original; }
+              if (res && res.error) {
+                showAuthError(String(res.error.message || 'AUTH FAILED').toUpperCase());
+                return;
+              }
+              if (res && res.data && res.data.session) {
+                closeAuthModal();
+                if (authForm) authForm.reset();
+                onSignedIn(res.data.session);
+              } else {
+                // Email confirmation is enabled server-side: keep the modal open
+                // so the message is actually visible.
+                setAuthMode('signin');
+                if (pwEl) pwEl.value = '';
+                showAuthError('ACCOUNT CREATED — CHECK YOUR EMAIL TO CONFIRM, THEN SIGN IN');
+              }
+            }, (err) => {
+              if (submitEl) { submitEl.disabled = false; submitEl.textContent = original; }
+              showAuthError(String((err && err.message) || 'NETWORK ERROR').toUpperCase());
+            });
+          }).catch(() => {
+            if (submitEl) { submitEl.disabled = false; submitEl.textContent = original; }
+            showAuthError('NETWORK ERROR — TRY AGAIN LATER');
+          });
+        });
+      }
+
+      // ---------- boot the sync layer ----------
+      window.__kiroshiOnStateChange = handleStateChange;
+      window.__kiroshiIsolation = {
+        anonKey: STORAGE_KEY,
+        userPrefix: USER_STORAGE_PREFIX,
+        claimKey: ANON_CLAIM_KEY,
+        activeKey: () => activeStateStorageKey,
+        userId: () => (currentUser ? currentUser.id : null),
+        hasUserAuthoredData: hasUserAuthoredData
+      };
+      lastSnap = snapshotOf(state);
+      initAuth();
+
+      // Reconnect: retry the client load, flush queued mutations, pull deltas.
+      window.addEventListener('online', () => {
+        if (!currentUser) return;
+        const epoch = syncEpoch;
+        loadSupabase().then((client) => {
+          if (!client || epoch !== syncEpoch) return;
+          flushThenPull(epoch);
+          syncStreak();
+        }).catch(() => {});
+      });
+      window.__kiroshiSync = {
+        getState: () => state,
+        getUser: () => currentUser,
+        flush: flushQueue,
+        pull: pullDeltas,
+        streak: syncStreak,
+        flushThenPull: () => flushThenPull(syncEpoch),
+        whenReady: authReady
+      };
 
       touchStreak();
       setView(state.activeView || 'dashboard');

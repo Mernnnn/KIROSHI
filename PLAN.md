@@ -70,8 +70,8 @@ All jobs idempotent and re-runnable.
 
 ## 5. Build order
 
-1. Supabase project + schema + RLS + auth wiring into the HTML
-2. State sync (local → cloud, merge on login)
+1. ✅ **COMPLETE (2026-12-07):** Supabase schema + RLS + email auth + local-first sync, verified live
+2. Dictionary/deck endpoints
 3. Video pipeline: real HSK 1–6 discovery + transcripts (replaces placeholder IDs)
 4. AI generator + cache + guardrails
 5. pg_cron jobs + `job_runs` monitoring
