@@ -352,7 +352,17 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             </div>
           </div>
 
+          <div class="flex flex-wrap items-center justify-between gap-sm border border-ink px-md py-sm">
+            <span id="dict-status-label" class="font-label text-label-sm uppercase opacity-75" role="status" aria-live="polite">LOCAL CURATED // 24 ENTRIES</span>
+            <span class="font-label text-label-sm uppercase opacity-60">REMOTE MIRROR // CC-CEDICT</span>
+          </div>
+
           <div id="dict-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg items-stretch"></div>
+
+          <p class="font-label text-label-sm uppercase opacity-60 border-t border-ink pt-md">
+            <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener noreferrer" class="underline hover:text-signal transition-colors duration-snap">DICTIONARY DATA: CC-CEDICT VIA MDBG</a>
+            <span> · CC BY-SA 4.0 · MODIFIED: PINYIN/GLOSS NORMALISATION + HSK OVERLAY</span>
+          </p>
         </section>
 
         <!-- ========================================================= -->
@@ -691,6 +701,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         <span>KIROSHI // MINIMALIST MANDARIN DASHBOARD</span>
         <span>INK #111111 · PAPER #F0ECE4 · SIGNAL #E2241F</span>
       </div>
+      <div class="max-w-[1280px] mx-auto px-md lg:px-2xl pb-lg flex flex-col gap-xs font-label text-label-sm uppercase opacity-60 leading-relaxed border-t border-ink pt-md">
+        <span data-attribution="cc-cedict">DICTIONARY DATA: <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener noreferrer" class="underline hover:text-signal transition-colors duration-snap">CC-CEDICT</a> — <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" class="underline hover:text-signal transition-colors duration-snap">CC BY-SA 4.0</a> — MODIFIED: PINYIN / GLOSS NORMALISATION &amp; HSK OVERLAY.</span>
+        <span data-attribution="hsk">HSK VOCABULARY LISTS: <a href="https://github.com/clem109/hsk-vocabulary" target="_blank" rel="noopener noreferrer" class="underline hover:text-signal transition-colors duration-snap">CLEM109 / HSK-VOCABULARY</a> © 2018 CLEMENT VENARD — MIT.</span>
+      </div>
     </footer>
 
   </div>
@@ -725,7 +739,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         { id: 'w2', hanzi: '朋友', pinyin: 'péng you', hsk: 1, pos: 'NOUN', meaning: 'Friend; companion.', example: '他是我的好朋友。', cloze: '他是我的好 [ ___ ]。' },
         { id: 'w3', hanzi: '喜欢', pinyin: 'xǐ huan', hsk: 1, pos: 'VERB', meaning: 'To like; to be fond of.', example: '我喜欢喝黑咖啡。', cloze: '我 [ ___ ] 喝黑咖啡。' },
         { id: 'w4', hanzi: '中国', pinyin: 'Zhōng guó', hsk: 1, pos: 'NOUN', meaning: 'China.', example: '我想去中国旅行。', cloze: '我想去 [ ___ ] 旅行。' },
-        { id: 'w5', hanzi: '明白', pinyin: 'míng bai', hsk: 2, pos: 'VERB', meaning: 'To understand; to realize clearly.', example: '我现在明白你的意思了。', cloze: '我现在 [ ___ ] 你的意思了。' },
+        { id: 'w5', hanzi: '明白', pinyin: 'míng bai', hsk: 3, pos: 'VERB', meaning: 'To understand; to realize clearly.', example: '我现在明白你的意思了。', cloze: '我现在 [ ___ ] 你的意思了。' },
         { id: 'w6', hanzi: '准备', pinyin: 'zhǔn bèi', hsk: 2, pos: 'VERB', meaning: 'To prepare; to get ready.', example: '我们准备开始上课。', cloze: '我们 [ ___ ] 开始上课。' },
         { id: 'w7', hanzi: '问题', pinyin: 'wèn tí', hsk: 2, pos: 'NOUN', meaning: 'Question; problem; issue.', example: '你还有什么问题吗？', cloze: '你还有什么 [ ___ ] 吗？' },
         { id: 'w8', hanzi: '休息', pinyin: 'xiū xi', hsk: 2, pos: 'VERB', meaning: 'To rest; to take a break.', example: '工作太累了，休息一下吧。', cloze: '工作太累了，[ ___ ] 一下吧。' },
@@ -735,16 +749,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         { id: 'w12', hanzi: '习惯', pinyin: 'xí guàn', hsk: 3, pos: 'NOUN', meaning: 'Habit; custom; to be used to.', example: '早起是一个好习惯。', cloze: '早起是一个好 [ ___ ]。' },
         { id: 'w13', hanzi: '坚持', pinyin: 'jiān chí', hsk: 4, pos: 'VERB', meaning: 'To persist in; to persevere.', example: '只要坚持，就能看到进步。', cloze: '只要 [ ___ ]，就能看到进步。' },
         { id: 'w14', hanzi: '经验', pinyin: 'jīng yàn', hsk: 4, pos: 'NOUN', meaning: 'Experience.', example: '他有丰富的教学经验。', cloze: '他有丰富的教学 [ ___ ]。' },
-        { id: 'w15', hanzi: '效率', pinyin: 'xiào lǜ', hsk: 4, pos: 'NOUN', meaning: 'Efficiency.', example: '这个方法提高了学习效率。', cloze: '这个方法提高了学习 [ ___ ]。' },
+        { id: 'w15', hanzi: '效率', pinyin: 'xiào lǜ', hsk: 5, pos: 'NOUN', meaning: 'Efficiency.', example: '这个方法提高了学习效率。', cloze: '这个方法提高了学习 [ ___ ]。' },
         { id: 'w16', hanzi: '负责', pinyin: 'fù zé', hsk: 4, pos: 'ADJ', meaning: 'Responsible; in charge of.', example: '她对这个项目非常负责。', cloze: '她对这个项目非常 [ ___ ]。' },
         { id: 'w17', hanzi: '趋势', pinyin: 'qū shì', hsk: 5, pos: 'NOUN', meaning: 'Trend; tendency.', example: '极简主义是一种设计趋势。', cloze: '极简主义是一种设计 [ ___ ]。' },
         { id: 'w18', hanzi: '结构', pinyin: 'jié gòu', hsk: 5, pos: 'NOUN', meaning: 'Structure; composition.', example: '这个句子的结构很清晰。', cloze: '这个句子的 [ ___ ] 很清晰。' },
-        { id: 'w19', hanzi: '突破', pinyin: 'tū pò', hsk: 5, pos: 'VERB', meaning: 'To break through; breakthrough.', example: '我们在技术上取得了突破。', cloze: '我们在技术上取得了 [ ___ ]。' },
+        { id: 'w19', hanzi: '突破', pinyin: 'tū pò', hsk: 6, pos: 'VERB', meaning: 'To break through; breakthrough.', example: '我们在技术上取得了突破。', cloze: '我们在技术上取得了 [ ___ ]。' },
         { id: 'w20', hanzi: '逻辑', pinyin: 'luó ji', hsk: 5, pos: 'NOUN', meaning: 'Logic.', example: '他的文章非常有逻辑。', cloze: '他的文章非常有 [ ___ ]。' },
         { id: 'w21', hanzi: '凝视', pinyin: 'níng shì', hsk: 6, pos: 'VERB', meaning: 'To gaze intently; to stare.', example: '她凝视着窗外的霓虹灯。', cloze: '她 [ ___ ] 着窗外的霓虹灯。' },
         { id: 'w22', hanzi: '精密', pinyin: 'jīng mì', hsk: 6, pos: 'ADJ', meaning: 'Precision; meticulous; accurate.', example: '这是一台精密的光学仪器。', cloze: '这是一台 [ ___ ] 的光学仪器。' },
         { id: 'w23', hanzi: '轮廓', pinyin: 'lún kuò', hsk: 6, pos: 'NOUN', meaning: 'Outline; silhouette; contour.', example: '夜色中可以看到建筑的轮廓。', cloze: '夜色中可以看到建筑的 [ ___ ]。' },
-        { id: 'w24', hanzi: '秩序', pinyin: 'zhì xù', hsk: 6, pos: 'NOUN', meaning: 'Order; sequence; discipline.', example: '网格系统建立了视觉秩序。', cloze: '网格系统建立了视觉 [ ___ ]。' }
+        { id: 'w24', hanzi: '秩序', pinyin: 'zhì xù', hsk: 5, pos: 'NOUN', meaning: 'Order; sequence; discipline.', example: '网格系统建立了视觉秩序。', cloze: '网格系统建立了视觉 [ ___ ]。' }
       ];
       // Pristine word bank, used to rebuild DICTIONARY when the active account
       // changes so one user's custom words never leak into another's view.
@@ -955,6 +969,36 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       let dashCardIndex = 0;
       let dictFilterHsk = 'ALL';
       let dictSearchQuery = '';
+      // ---------- remote dictionary state (CC-CEDICT mirror) ----------
+      // Bounded LRU maps keep memory flat: the remote catalogue is far larger
+      // than the curated 24, so neither words nor queries may grow unbounded.
+      const REMOTE_WORD_LIMIT = 300;
+      const REMOTE_QUERY_LIMIT = 100;
+      // Saved remote definitions are persisted per state scope (anonymous base
+      // key vs. each user's key) so the deck survives reload/offline and one
+      // account can never read another's saved-word cache.
+      const SAVED_REMOTE_CACHE_PREFIX = 'kiroshi_saved_remote_v1';
+      // NOTE: persisted SAVED remote definitions are intentionally NOT capped.
+      // A saved deck can exceed any fixed limit, and silently dropping payloads
+      // would lose data the user explicitly saved. The transient search/query
+      // LRUs stay bounded (REMOTE_WORD_LIMIT / REMOTE_QUERY_LIMIT); this cache
+      // only ever holds saved words and relies on localStorage's natural quota
+      // with a safe, non-destructive failure (see writeSavedRemoteCache).
+      const remoteWordsById = new Map();
+      const remoteQueryCache = new Map();
+      // In-memory mirror of the active scope's persisted saved-remote defs.
+      let savedRemoteDefs = {};
+      let savedRemoteScope = null;
+      // True when the last full persisted write failed (e.g. storage quota). The
+      // in-memory mirror stays complete either way; this flag only records that
+      // the on-disk snapshot is stale so nothing is silently assumed durable.
+      let savedRemoteCachePersistFailed = false;
+      const DICT_DEBOUNCE_MS = 250;
+      let dictSearchTimer = null;
+      let dictSearchSeq = 0;
+      let dictRemoteResults = [];
+      let dictRemoteQueryKey = '';
+      let dictSource = 'local';
       let savedFilter = 'ALL';
       let activeStudyMode = 'bank';
       let flashcardIndex = 0;
@@ -1124,7 +1168,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         dashCardIndex = ((dashCardIndex % pool.length) + pool.length) % pool.length;
         const cardWord = pool[dashCardIndex];
         if (cardWord) {
-          document.getElementById('dash-card-hsk').textContent = 'HSK-0' + cardWord.hsk;
+          document.getElementById('dash-card-hsk').textContent = hskTag(cardWord.hsk);
           document.getElementById('dash-card-hanzi').textContent = cardWord.hanzi;
           document.getElementById('dash-card-pinyin').textContent = cardWord.pinyin;
           document.getElementById('dash-card-meaning').textContent = cardWord.meaning;
@@ -1133,13 +1177,457 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       function toggleSaveWord(wordId) {
         const idx = state.savedIds.indexOf(wordId);
-        if (idx === -1) state.savedIds.push(wordId);
+        if (idx === -1) {
+          // Remote CC-CEDICT entries are not in the curated bank; materialize
+          // them first so the deck and every study mode can resolve the id.
+          state.savedIds.push(wordId);
+          if (isRemoteWordId(wordId)) {
+            ensureDictionaryEntry(wordId);
+            // Persist the payload so the deck survives reload/offline even if
+            // the 300-entry search LRU later evicts this word.
+            const payload = remoteWordsById.get(wordId) || savedRemoteDefs[wordId] ||
+              dictRemoteResults.find((w) => w.id === wordId);
+            if (payload) cacheSavedRemoteWord(payload);
+          }
+        }
         else {
           state.savedIds.splice(idx, 1);
           state.masteredIds = state.masteredIds.filter(id => id !== wordId);
+          if (isRemoteWordId(wordId)) uncacheSavedRemoteWord(wordId);
         }
         touchStreak();
         saveState();
+      }
+
+      // ---------- remote dictionary (CC-CEDICT mirror via Supabase RPC) ----------
+      const REMOTE_ID_PREFIX = 'cedict_';
+
+      function dictRemoteId(rawId) {
+        return REMOTE_ID_PREFIX + String(rawId);
+      }
+
+      function isRemoteWordId(id) {
+        return typeof id === 'string' && id.indexOf(REMOTE_ID_PREFIX) === 0;
+      }
+
+      function rawRemoteId(id) {
+        return String(id).slice(REMOTE_ID_PREFIX.length);
+      }
+
+      // Bounded insertion-order map: re-inserting refreshes recency, and the
+      // oldest entry is evicted once the cap is exceeded.
+      function lruSet(map, key, value, limit) {
+        if (map.has(key)) map.delete(key);
+        map.set(key, value);
+        while (map.size > limit) map.delete(map.keys().next().value);
+        return value;
+      }
+
+      function remoteRowToWord(row, preferLegacy = true) {
+        if (!row) return null;
+        const hanzi = String(row.hanzi != null ? row.hanzi : (row.simplified || '')).trim();
+        if (!hanzi) return null;
+        // The live RPC exposes legacy_id for the 24 curated rows; reusing that
+        // id keeps the Phase 1 deck contract (w1..w24) intact when a remote
+        // row is saved instead of a curated duplicate.
+        const legacy = row.legacy_id ? String(row.legacy_id) : '';
+        const rawId = row.id != null && row.id !== '' ? String(row.id) : hanzi;
+        // Search results prefer w1..w24 to avoid forking the curated deck. When
+        // hydrating an explicitly saved deterministic id, retain that id: an
+        // older device may have saved the remote row before legacy aliases were
+        // added, and renaming it here would leave that saved id unresolved.
+        const id = preferLegacy && /^w\d+$/.test(legacy) ? legacy : dictRemoteId(rawId);
+
+        let meaning = '';
+        if (row.meaning != null) {
+          meaning = String(row.meaning).trim();
+        } else if (Array.isArray(row.meanings)) {
+          meaning = row.meanings
+            .map((m) => String(m == null ? '' : m).trim())
+            .filter(Boolean)
+            .slice(0, 4)
+            .join('; ');
+        }
+        meaning = meaning || 'No definition available.';
+
+        let hsk = Math.floor(Number(row.hsk));
+        // CC-CEDICT entries outside the HSK lists keep no level: they show as
+        // UNRANKED and are excluded by the HSK 1-6 filters (ALL still shows them).
+        if (!(hsk >= 1 && hsk <= 6)) hsk = null;
+        const example = row.example ? String(row.example) : '';
+        let cloze = row.cloze ? String(row.cloze) : '';
+        if (!cloze && example && example.indexOf(hanzi) !== -1) {
+          cloze = example.replace(hanzi, '[ ___ ]');
+        }
+        return {
+          id: id,
+          hanzi: hanzi,
+          pinyin: String(row.pinyin || ''),
+          hsk: hsk,
+          pos: 'WORD',
+          meaning: meaning,
+          example: example,
+          cloze: cloze
+        };
+      }
+
+      function activeSupabaseClient() {
+        return window.__kiroshiSupabase || supaClient || null;
+      }
+
+      // ---------- persisted saved-remote definitions ----------
+      // Search results flow through bounded in-memory LRUs, but a saved remote
+      // word must outlive eviction, reload and offline use. Its payload is
+      // therefore mirrored into a per-state-scope localStorage cache keyed off
+      // activeStateStorageKey, so anonymous and each account stay isolated.
+      function savedRemoteCacheKey() {
+        return SAVED_REMOTE_CACHE_PREFIX + '::' + activeStateStorageKey;
+      }
+
+      function sanitizeRemoteWord(w) {
+        if (!w || typeof w !== 'object') return null;
+        const id = typeof w.id === 'string' ? w.id : '';
+        const hanzi = typeof w.hanzi === 'string' ? w.hanzi.trim() : '';
+        if (!id || !hanzi || !isRemoteWordId(id)) return null;
+        let hsk = Math.floor(Number(w.hsk));
+        if (!(hsk >= 1 && hsk <= 6)) hsk = null;
+        return {
+          id: id,
+          hanzi: hanzi,
+          pinyin: typeof w.pinyin === 'string' ? w.pinyin : '',
+          hsk: hsk,
+          pos: typeof w.pos === 'string' && w.pos ? w.pos : 'WORD',
+          meaning: typeof w.meaning === 'string' && w.meaning ? w.meaning : 'No definition available.',
+          example: typeof w.example === 'string' ? w.example : '',
+          cloze: typeof w.cloze === 'string' ? w.cloze : ''
+        };
+      }
+
+      function loadSavedRemoteCache() {
+        savedRemoteScope = activeStateStorageKey;
+        const raw = readJson(savedRemoteCacheKey(), null);
+        const out = {};
+        if (raw && typeof raw === 'object') {
+          Object.keys(raw).forEach((id) => {
+            const clean = sanitizeRemoteWord(raw[id]);
+            if (clean && clean.id === id) out[id] = clean;
+          });
+        }
+        savedRemoteDefs = out;
+      }
+
+      function persistSavedRemoteCache() {
+        // Only ever write the scope this in-memory mirror was loaded for, so an
+        // async callback from a previous account cannot corrupt a new one.
+        if (savedRemoteScope !== activeStateStorageKey) return;
+        // Drop entries for words that are no longer saved (explicit user action),
+        // but NEVER drop a saved word to satisfy a size cap: a saved deck may be
+        // larger than any fixed limit and truncating it would be silent data
+        // loss. Only sanitise/non-saved pruning happens here.
+        const keep = {};
+        Object.keys(savedRemoteDefs).forEach((id) => {
+          if (state.savedIds.indexOf(id) === -1) return;
+          const clean = sanitizeRemoteWord(savedRemoteDefs[id]);
+          if (!clean) return;
+          remoteWordsById.delete(clean.id);
+          remoteWordsById.set(clean.id, clean);
+          keep[clean.id] = clean;
+        });
+        savedRemoteDefs = keep;
+        writeSavedRemoteCache(keep);
+      }
+
+      // Persist the full saved-remote map without destructive fallback. If the
+      // browser quota is exceeded we leave the previously stored snapshot intact
+      // (so nothing already persisted is lost), keep the complete in-memory copy
+      // for this session, and record the failure for diagnostics. Subsequent
+      // successful saves re-attempt the whole write and can recover.
+      function writeSavedRemoteCache(defs) {
+        const key = savedRemoteCacheKey();
+        try {
+          window.localStorage.setItem(key, JSON.stringify(defs));
+          savedRemoteCachePersistFailed = false;
+        } catch (e) {
+          savedRemoteCachePersistFailed = true;
+          try {
+            console.warn(
+              '[kiroshi] saved-remote cache not persisted (storage quota); ' +
+              `${Object.keys(defs).length} saved definitions kept in memory for this session.`
+            );
+          } catch (_) {}
+        }
+      }
+
+      function cacheSavedRemoteWord(word) {
+        const clean = sanitizeRemoteWord(word);
+        if (!clean) return;
+        savedRemoteDefs[clean.id] = clean;
+        persistSavedRemoteCache();
+      }
+
+      function uncacheSavedRemoteWord(id) {
+        if (!savedRemoteDefs[id]) return;
+        delete savedRemoteDefs[id];
+        persistSavedRemoteCache();
+      }
+
+      // Re-attach any persisted saved-remote definitions to DICTIONARY before a
+      // render. Runs inside rebuildDictionary so reload/offline is covered.
+      function attachSavedRemoteDefs() {
+        (state.savedIds || []).forEach((id) => {
+          if (!isRemoteWordId(id)) return;
+          if (DICTIONARY.some((d) => d.id === id)) return;
+          const def = savedRemoteDefs[id] || remoteWordsById.get(id);
+          if (!def) return;
+          lruSet(remoteWordsById, id, def, REMOTE_WORD_LIMIT);
+          DICTIONARY.push(def);
+        });
+      }
+
+      // Saved remote ids need their payload back after a reload or account
+      // switch; the RPC is the only source for words outside the curated 24,
+      // but a persisted/cached definition already counts as hydrated.
+      function hydrateSavedRemoteWords() {
+        const wanted = (state.savedIds || []).filter(isRemoteWordId);
+        if (wanted.length === 0) return Promise.resolve();
+        // Already attached or persisted entries need no network round-trip.
+        const missingRaw = [];
+        wanted.forEach((id) => {
+          if (DICTIONARY.some((d) => d.id === id)) return;
+          if (remoteWordsById.has(id) || savedRemoteDefs[id]) return;
+          missingRaw.push(rawRemoteId(id));
+        });
+        if (missingRaw.length === 0) {
+          // Everything is already attached/in memory. Make sure this scope's
+          // persisted cache holds the payloads too (covers first-login claim of
+          // an anonymous remote word, and reloads served from the LRU).
+          const scope = activeStateStorageKey;
+          let dirty = false;
+          wanted.forEach((id) => {
+            if (savedRemoteDefs[id]) return;
+            const def = remoteWordsById.get(id) || DICTIONARY.find((d) => d.id === id);
+            if (!def) return;
+            const clean = sanitizeRemoteWord(def);
+            if (!clean) return;
+            savedRemoteDefs[clean.id] = clean;
+            dirty = true;
+          });
+          if (dirty && scope === activeStateStorageKey) persistSavedRemoteCache();
+          rebuildDictionary();
+          return Promise.resolve();
+        }
+        const client = activeSupabaseClient();
+        if (!client) return Promise.resolve();
+        const epoch = syncEpoch;
+        const scope = activeStateStorageKey;
+        // get_dictionary_words caps at 100 ids per call; chunk the request.
+        const chunks = [];
+        for (let i = 0; i < missingRaw.length; i += 100) chunks.push(missingRaw.slice(i, i + 100));
+        return chunks.reduce((chain, ids) => chain.then((allRows) =>
+          Promise.resolve(client.rpc('get_dictionary_words', { ids: ids })).then((res) => {
+            if (res && res.error) throw res.error;
+            const rows = Array.isArray(res && res.data) ? res.data : [];
+            return allRows.concat(rows);
+          })
+        ), Promise.resolve([])).then((rows) => {
+          // A response from a previous account must never touch this one.
+          if (epoch !== syncEpoch || scope !== activeStateStorageKey) return;
+          let queued = false;
+          rows.forEach((row) => {
+            const deterministicId = dictRemoteId(row.id);
+            // Resolve to the exact saved deterministic id even if this row now
+            // carries a legacy alias. New searches still prefer the legacy id.
+            const word = remoteRowToWord(row, !state.savedIds.includes(deterministicId));
+            if (!word || !isRemoteWordId(word.id)) return;
+            lruSet(remoteWordsById, word.id, word, REMOTE_WORD_LIMIT);
+            // Only persist definitions the user actually kept in their deck.
+            if (state.savedIds.indexOf(word.id) !== -1) {
+              const clean = sanitizeRemoteWord(word);
+              if (clean) { savedRemoteDefs[clean.id] = clean; queued = true; }
+            }
+          });
+          // One batched write per hydrate pass (not one per row) so a large
+          // saved deck is persisted in a single serialisation.
+          if (queued && scope === activeStateStorageKey) persistSavedRemoteCache();
+          if (rows.length === 0) return;
+          rebuildDictionary();
+          renderDashboard();
+          if (state.activeView === 'saved') renderSavedView();
+          if (state.activeView === 'dictionary') renderDictionary();
+        }).catch(() => {});
+      }
+
+      // The save button reuses the existing toggle; remote entries simply need
+      // to exist in DICTIONARY so the saved deck and study modes can render.
+      function ensureDictionaryEntry(id) {
+        if (DICTIONARY.some((d) => d.id === id)) return true;
+        const cached = remoteWordsById.get(id) || savedRemoteDefs[id] || dictRemoteResults.find((w) => w.id === id);
+        if (!cached) return false;
+        lruSet(remoteWordsById, id, cached, REMOTE_WORD_LIMIT);
+        DICTIONARY.push(cached);
+        return true;
+      }
+
+      function remoteKeyFor(query, hskFilter) {
+        return String(query || '').trim().toLowerCase() + '|' + (hskFilter === 'ALL' ? 'ALL' : hskFilter);
+      }
+
+      // The RPC matches tone-marked pinyin only by exact form, so a typed
+      // "xué xí" is folded to its toneless ASCII form first ("xuexi"). CJK
+      // queries are passed through untouched.
+      function remoteQueryText(raw) {
+        const q = String(raw || '').trim();
+        if (!q) return '';
+        if (/[\u4e00-\u9fff]/.test(q)) return q;
+        const flat = normalizePinyin(q);
+        return flat || q;
+      }
+
+      function searchRemoteDictionary(rawQuery, hskFilter) {
+        const q = String(rawQuery || '').trim();
+        const key = remoteKeyFor(q, hskFilter);
+        if (!q) {
+          dictSearchSeq++;
+          dictRemoteResults = [];
+          dictRemoteQueryKey = '';
+          dictSource = 'local';
+          renderDictionary();
+          return;
+        }
+        const client = activeSupabaseClient();
+        const params = {
+          q: remoteQueryText(q),
+          p_hsk: hskFilter === 'ALL' ? null : Number(hskFilter),
+          p_limit: 60
+        };
+        if (remoteQueryCache.has(key)) {
+          dictRemoteResults = remoteQueryCache.get(key);
+          dictRemoteQueryKey = key;
+          dictSource = dictRemoteResults.length ? 'remote' : 'remote-empty';
+          renderDictionary();
+          return;
+        }
+        if (!client) {
+          dictRemoteResults = [];
+          dictRemoteQueryKey = key;
+          dictSource = 'offline';
+          renderDictionary();
+          return;
+        }
+        // Report the offline path immediately instead of after a failed RPC.
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          dictRemoteResults = [];
+          dictRemoteQueryKey = key;
+          dictSource = 'offline';
+          renderDictionary();
+          return;
+        }
+        const seq = ++dictSearchSeq;
+        dictSource = 'loading';
+        renderDictionary();
+        Promise.resolve(client.rpc('search_dictionary', params))
+          .then((res) => {
+            // Stale-response guard: only the newest query may paint results.
+            if (seq !== dictSearchSeq) return;
+            if (res && res.error) throw res.error;
+            const rows = Array.isArray(res && res.data) ? res.data : [];
+            const words = [];
+            rows.forEach((row) => {
+              const word = remoteRowToWord(row);
+              if (!word) return;
+              lruSet(remoteWordsById, word.id, word, REMOTE_WORD_LIMIT);
+              words.push(word);
+            });
+            lruSet(remoteQueryCache, key, words, REMOTE_QUERY_LIMIT);
+            dictRemoteResults = words;
+            dictRemoteQueryKey = key;
+            dictSource = words.length ? 'remote' : 'remote-empty';
+            renderDictionary();
+          })
+          .catch(() => {
+            if (seq !== dictSearchSeq) return;
+            dictRemoteResults = [];
+            dictRemoteQueryKey = key;
+            dictSource = 'offline';
+            renderDictionary();
+          });
+      }
+
+      function computeDictionaryResults() {
+        const q = dictSearchQuery.trim().toLowerCase();
+        const qNorm = normalizePinyin(dictSearchQuery);
+        const hskOk = (w) => dictFilterHsk === 'ALL' || String(w.hsk) === dictFilterHsk;
+        const localMatch = (w) => !q
+          || w.hanzi.indexOf(q) !== -1
+          || String(w.pinyin || '').toLowerCase().indexOf(q) !== -1
+          || String(w.meaning || '').toLowerCase().indexOf(q) !== -1
+          || (qNorm && normalizePinyin(w.pinyin).indexOf(qNorm) !== -1);
+
+        const local = DICTIONARY.filter((w) => hskOk(w) && localMatch(w));
+        // Empty query is the curated browsing view: local only, never remote.
+        // Saved CC-CEDICT entries stay in DICTIONARY for the deck but must not
+        // inflate the curated 24-entry browse grid.
+        if (!q) {
+          const curated = local.filter((w) => !isRemoteWordId(w.id));
+          return { words: curated, localCount: curated.length, remoteCount: 0 };
+        }
+
+        // Offline: nothing remote can be fetched, so degrade to the curated
+        // bank. Prefer local matches, but never show an empty screen — the
+        // requirement is a usable local-24 fallback with a visible label.
+        if (dictSource === 'offline') {
+          const curatedLocal = local.filter((w) => !isRemoteWordId(w.id));
+          const curatedAll = DICTIONARY.filter((w) => !isRemoteWordId(w.id) && hskOk(w));
+          const fallback = curatedLocal.length > 0 ? curatedLocal : curatedAll;
+          return { words: fallback, localCount: fallback.length, remoteCount: 0 };
+        }
+
+        const seenIds = new Set(local.map((w) => w.id));
+        // Only CURATED (non-remote) entries win a same-Hanzi collision. Distinct
+        // CC-CEDICT sense rows are homographs with different ids (e.g. 丁 has
+        // zhēng / Dīng / dīng) and must all render, so remote rows are never
+        // suppressed by another remote row's Hanzi.
+        const curatedHanzi = new Set(
+          local.filter((w) => !isRemoteWordId(w.id)).map((w) => w.hanzi)
+        );
+        const remote = [];
+        // Never render results that belong to a different query or HSK filter:
+        // the in-flight request for the current key will replace them.
+        const remoteRows = remoteKeyFor(dictSearchQuery, dictFilterHsk) === dictRemoteQueryKey
+          ? dictRemoteResults
+          : [];
+        remoteRows.forEach((w) => {
+          if (!hskOk(w)) return;
+          // The curated entry wins on a hanzi collision (e.g. 学习 keeps w1),
+          // so saving from search never forks the legacy deck ids. Duplicate
+          // ids (including a saved remote entry already in `local`) are dropped
+          // without collapsing distinct homograph senses.
+          if (seenIds.has(w.id) || curatedHanzi.has(w.hanzi)) return;
+          seenIds.add(w.id);
+          remote.push(w);
+        });
+        return { words: local.concat(remote), localCount: local.length, remoteCount: remote.length };
+      }
+
+      function updateDictionaryStatus(count, stats) {
+        const el = document.getElementById('dict-status-label');
+        if (!el) return;
+        let label;
+        if (!dictSearchQuery.trim()) {
+          label = 'LOCAL CURATED // ' + count + ' ENTRIES';
+        } else if (dictSource === 'loading') {
+          label = 'SEARCHING CC-CEDICT… // SHOWING ' + count;
+        } else if (dictSource === 'offline') {
+          label = 'OFFLINE // LOCAL CURATED ONLY (' + count + ')';
+        } else if (dictSource === 'remote-empty') {
+          label = 'NO CC-CEDICT MATCH // ' + count + ' LOCAL';
+        } else if (stats && stats.remoteCount > 0) {
+          label = 'REMOTE CC-CEDICT // ' + stats.remoteCount + ' REMOTE + ' + stats.localCount + ' LOCAL';
+        } else {
+          label = 'LOCAL MATCH // ' + count + ' ENTRIES';
+        }
+        el.textContent = label;
+        el.classList.toggle('text-signal', dictSource === 'offline' || dictSource === 'remote-empty');
       }
 
       function renderDictionary() {
@@ -1151,34 +1639,28 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           btn.classList.toggle('text-ink', !active);
         });
 
-        const q = dictSearchQuery.trim().toLowerCase();
-        const qNorm = normalizePinyin(dictSearchQuery);
-        const filtered = DICTIONARY.filter(w => {
-          const matchesHsk = dictFilterHsk === 'ALL' || String(w.hsk) === dictFilterHsk;
-          const matchesQ = !q
-            || w.hanzi.includes(q)
-            || w.pinyin.toLowerCase().includes(q)
-            || w.meaning.toLowerCase().includes(q)
-            || (qNorm && normalizePinyin(w.pinyin).includes(qNorm));
-          return matchesHsk && matchesQ;
-        });
+        const stats = computeDictionaryResults();
+        const filtered = stats.words;
 
         document.getElementById('dict-count-label').textContent = filtered.length + ' ENTRIES';
+        updateDictionaryStatus(filtered.length, stats);
         const grid = document.getElementById('dict-grid');
         grid.innerHTML = '';
 
         filtered.forEach(word => {
           const isSaved = state.savedIds.includes(word.id);
+          const level = word.hsk ? 'HSK-0' + esc(word.hsk) : 'UNRANKED';
+          const isRemote = isRemoteWordId(word.id);
           const card = document.createElement('article');
           card.className = 'bg-paper text-ink border border-ink p-lg flex flex-col justify-between gap-md h-full';
           card.innerHTML = `
             <div>
-              <header class="flex items-center justify-between border-b border-ink pb-sm mb-md">
+              <header class="flex items-center justify-between border-b border-ink pb-sm mb-md gap-sm">
                 <span class="inline-flex items-center gap-xs font-label text-label-sm uppercase">
                   <span class="w-1.5 h-1.5 bg-signal inline-block" aria-hidden="true"></span>
-                  HSK-0${esc(word.hsk)} // ${esc(word.pos)}
+                  ${level} // ${esc(word.pos)}
                 </span>
-                <span class="font-label text-label-sm uppercase opacity-65">${isSaved ? 'IN DECK' : 'UNSAVED'}</span>
+                <span class="font-label text-label-sm uppercase opacity-65">${isSaved ? 'IN DECK' : (isRemote ? 'CC-CEDICT' : 'UNSAVED')}</span>
               </header>
               <h3 class="hanzi-font text-headline-lg text-ink mb-xs leading-tight">${esc(word.hanzi)}</h3>
               <p class="font-label text-label-md text-ink mb-sm">${esc(word.pinyin)}</p>
@@ -1200,6 +1682,12 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       function getSavedWords() {
         return DICTIONARY.filter(w => state.savedIds.includes(w.id));
+      }
+
+      // Shared HSK badge: CC-CEDICT entries outside the HSK lists are UNRANKED.
+      function hskTag(hsk) {
+        const n = Number(hsk);
+        return n >= 1 && n <= 6 ? 'HSK-0' + n : 'UNRANKED';
       }
 
       function renderSavedView() {
@@ -1259,7 +1747,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           card.innerHTML = `
             <div>
               <header class="flex items-center justify-between border-b border-ink pb-sm mb-md">
-                <span class="font-label text-label-sm uppercase">HSK-0${esc(w.hsk)}</span>
+                <span class="font-label text-label-sm uppercase">${hskTag(w.hsk)}</span>
                 <span class="inline-flex items-center gap-xs font-label text-label-sm uppercase">
                   <span class="w-1.5 h-1.5 ${isMastered ? 'bg-signal' : 'bg-ink'} inline-block" aria-hidden="true"></span>
                   ${isMastered ? 'MASTERED' : 'LEARNING'}
@@ -1302,7 +1790,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
         document.getElementById('fc-counter').textContent = `CARD ${flashcardIndex + 1} / ${words.length}`;
         document.getElementById('fc-status-tag').textContent = isMastered ? 'MASTERED' : 'LEARNING';
-        document.getElementById('fc-front-hsk').textContent = 'HSK-0' + w.hsk;
+        document.getElementById('fc-front-hsk').textContent = hskTag(w.hsk);
         document.getElementById('fc-front-hanzi').textContent = w.hanzi;
         document.getElementById('fc-back-pinyin').textContent = w.pinyin;
         document.getElementById('fc-back-meaning').textContent = w.meaning;
@@ -1322,7 +1810,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         setPanelEmpty('cloze-inner', 'cloze-empty', false);
         clozeIndex = ((clozeIndex % words.length) + words.length) % words.length;
         const w = words[clozeIndex];
-        document.getElementById('cloze-sentence').textContent = w.cloze || w.hanzi + ' [ ___ ]';
+        // Never fall back to "<hanzi> [ ___ ]": printing the headword next to
+        // its own blank gives the answer away. Remote CC-CEDICT entries carry
+        // no example sentence, so the prompt degrades to a bare blank and the
+        // hint (meaning + pinyin) carries the identifying detail.
+        document.getElementById('cloze-sentence').textContent = w.cloze || '[ ___ ]';
         document.getElementById('cloze-hint').textContent = `Hint: ${w.meaning} (${w.pinyin})`;
         document.getElementById('cloze-score').textContent = 'SCORE: ' + clozeScore;
         document.getElementById('cloze-input').value = '';
@@ -1680,8 +2172,23 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         renderDashboard();
       });
 
-      document.getElementById('dict-search').addEventListener('input', (e) => { dictSearchQuery = e.target.value; renderDictionary(); });
-      document.querySelectorAll('.dict-filter-btn').forEach(btn => btn.addEventListener('click', () => { dictFilterHsk = btn.getAttribute('data-hsk'); if (dictFilterHsk !== 'ALL') state.hskLevel = Number(dictFilterHsk); renderDictionary(); saveState(); }));
+      document.getElementById('dict-search').addEventListener('input', (e) => {
+        dictSearchQuery = e.target.value;
+        if (dictSearchTimer) clearTimeout(dictSearchTimer);
+        // Debounce remote lookups so each keystroke never costs an RPC.
+        dictSearchTimer = setTimeout(() => {
+          dictSearchTimer = null;
+          searchRemoteDictionary(dictSearchQuery, dictFilterHsk);
+        }, DICT_DEBOUNCE_MS);
+        renderDictionary();
+      });
+      document.querySelectorAll('.dict-filter-btn').forEach(btn => btn.addEventListener('click', () => {
+        dictFilterHsk = btn.getAttribute('data-hsk');
+        if (dictFilterHsk !== 'ALL') state.hskLevel = Number(dictFilterHsk);
+        if (dictSearchQuery.trim()) searchRemoteDictionary(dictSearchQuery, dictFilterHsk);
+        else renderDictionary();
+        saveState();
+      }));
       document.querySelectorAll('.study-tab').forEach(tab => tab.addEventListener('click', () => { activeStudyMode = tab.getAttribute('data-study-mode'); renderSavedView(); }));
       document.querySelectorAll('.saved-filter-btn').forEach(btn => btn.addEventListener('click', () => { savedFilter = btn.getAttribute('data-saved-filter'); renderSavedBank(); }));
 
@@ -1837,6 +2344,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         (state.customWords || []).forEach((cw) => {
           if (!DICTIONARY.some((d) => d.id === cw.id)) DICTIONARY.push(cw);
         });
+        // Cached remote entries must survive rebuilds: a saved CC-CEDICT word
+        // still has to resolve in the deck after an account switch. Prefer the
+        // persisted per-scope definition so reload/offline renders without RPC.
+        attachSavedRemoteDefs();
       }
 
       // Does the anonymous base state hold anything the user actually did?
@@ -1859,12 +2370,23 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       // so a transition is never mistaken for a user edit.
       function activateState(nextState, storageKey) {
         activeStateStorageKey = storageKey;
+        // Re-scope the persisted saved-remote cache to the incoming account
+        // before any render, so one account never reattaches another's defs.
+        loadSavedRemoteCache();
         state = validateState(nextState);
+        // Search results belong to the outgoing account; clear them and
+        // invalidate any in-flight RPC so it cannot paint into the new scope.
+        dictSearchSeq++;
+        if (dictSearchTimer) { clearTimeout(dictSearchTimer); dictSearchTimer = null; }
+        dictRemoteResults = [];
+        dictRemoteQueryKey = '';
+        dictSource = 'local';
         rebuildDictionary();
         lastSnap = snapshotOf(state);
         closeWordDrawer();
         setView(state.activeView || 'dashboard');
         updateHeaderBadges();
+        hydrateSavedRemoteWords();
       }
 
       function loadSupabase() {
@@ -2246,6 +2768,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             if (state.masteredIds.indexOf(row.word_id) !== -1) {
               state.masteredIds = state.masteredIds.filter((x) => x !== row.word_id); changed = true;
             }
+            // A remote deletion must also purge this scope's persisted payload.
+            if (isRemoteWordId(row.word_id)) uncacheSavedRemoteWord(row.word_id);
             return;
           }
           delete tombstones[key];
@@ -2397,6 +2921,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             // server_time is authoritative for the cursor, so nothing is skipped.
             const cursor = doc.server_time || new Date().toISOString();
             writeJson(sinceKey, cursor);
+            // Pulled remote ids may lack a local payload; hydrate them so the
+            // saved deck and study modes can render after a device switch.
+            if (epoch === syncEpoch) hydrateSavedRemoteWords();
           })
           .catch(() => {})
           .then(() => { if (epoch === syncEpoch) pullInFlight = false; });
@@ -2441,10 +2968,34 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         const snap = cloneState(sourceState || state);
         const now = Date.now();
         const claimedUserId = currentUser.id;
+        // Capture anonymous remote-word payloads BEFORE activateState re-scopes
+        // savedRemoteDefs to the (empty) user cache. remoteWordsById also holds
+        // them, but snapshotting the deck's defs makes the transfer explicit and
+        // independent of LRU state.
+        const claimedRemoteDefs = {};
+        snap.savedIds.forEach((id) => {
+          if (!isRemoteWordId(id)) return;
+          const def = remoteWordsById.get(id) || savedRemoteDefs[id] || DICTIONARY.find((d) => d.id === id);
+          const clean = sanitizeRemoteWord(def);
+          if (clean) claimedRemoteDefs[clean.id] = clean;
+        });
         writeJson(ANON_CLAIM_KEY, { claimed: true, userId: claimedUserId, at: now });
         activateState(snap, stateKeyForUser(currentUser));
         // Persist the claimed deck into this user's cache immediately.
         safeWriteStorage(state);
+        // Write the snapshotted anonymous remote defs into the claimed scope's
+        // cache and re-attach them so the deck stays renderable after reload.
+        state.savedIds.forEach((id) => {
+          if (!isRemoteWordId(id)) return;
+          const def = claimedRemoteDefs[id] || remoteWordsById.get(id) || savedRemoteDefs[id] || DICTIONARY.find((d) => d.id === id);
+          if (def) cacheSavedRemoteWord(def);
+        });
+        // Re-attach and repaint now that the claimed remote defs are in scope,
+        // so the first rendered saved/dashboard view already shows them.
+        rebuildDictionary();
+        renderDashboard();
+        if (state.activeView === 'saved') renderSavedView();
+        if (state.activeView === 'dictionary') renderDictionary();
         state.savedIds.forEach((id) => {
           entityTs['saved_words:' + id] = now;
           enqueue('saved_words:' + id, 'upsert', { status: state.masteredIds.indexOf(id) !== -1 ? 'mastered' : 'learning' }, now);
@@ -2827,8 +3378,28 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       };
 
       touchStreak();
+      // PRE-RENDER ATTACH (anonymous boot): scope the persisted saved-remote
+      // cache to the anonymous key and reattach the deck's defs BEFORE the first
+      // render. loadSavedRemoteCache + rebuildDictionary are hoisted declarations
+      // that read only already-initialised bindings (activeStateStorageKey,
+      // state, DICTIONARY, remoteWordsById, REMOTE_WORD_LIMIT, REMOTE_ID_PREFIX),
+      // so this is safe here and guarantees that a boot restoring
+      // activeView='saved' (or using a remote word as the dashboard card) paints
+      // 桌子/remote words on the very first render.
+      loadSavedRemoteCache();
+      rebuildDictionary();
       setView(state.activeView || 'dashboard');
       updateHeaderBadges();
+      // Anonymous boot does not run activateState(), so hydrate any cached
+      // remote deck entries once the Supabase client is available. Persisted
+      // defs already reattached synchronously above; this only fetches any that
+      // are still missing (online case) and is harmless/idempotent offline.
+      hydrateSavedRemoteWords();
+      if (state.savedIds.some(isRemoteWordId)) {
+        Promise.resolve(window.__kiroshiSupabaseReady)
+          .then(() => hydrateSavedRemoteWords())
+          .catch(() => {});
+      }
     })();
   </script>
 
