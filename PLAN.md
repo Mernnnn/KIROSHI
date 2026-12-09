@@ -1,15 +1,15 @@
 # KIROSHI Backend, AI & Automation Plan
 
-> Status: APPROVED. No backend code written yet — this document is the source of truth for implementation.
+> Status: Phases 1–2 complete and verified live. Phase 3 content-first discovery is deployed and verified; its private review shortlist awaits selection, authorized transcripts and human review. This document tracks the implemented architecture and remaining work.
 > Scale assumption: max ~150 users, closed cohort, zero-to-minimal running cost.
 
 ## 0. Architecture
 
-- **Frontend:** single-file HTML app (`kiroshi_minimalist_web_dashboard.html`) + thin `api.js` layer. UI stays optimistic/instant; backend is source of truth.
+- **Frontend:** single-file HTML app (`kiroshi_minimalist_web_dashboard.html`) with inline data and synchronization modules. UI stays optimistic/instant; the backend is the source of truth for account data.
 - **Backend:** Supabase (managed Postgres + Auth + Row-Level Security + Edge Functions). No Node server, no Redis.
 - **Background jobs:** pg_cron inside Postgres, calling Edge Functions where external APIs (YouTube, AI) are involved.
 - **AI:** AP Sub endpoint (OpenAI-compatible, `https://sub.ap-sub.top/v1`, DeepSeek V4.1 Flash) behind one thin Edge Function. Key lives ONLY in Supabase secrets — never in the HTML or git.
-- **YouTube:** Data API v3 for discovery; captions/timedtext for transcripts; AI fallback transcription.
+- **YouTube:** Data API v3 for discovery and metadata. Transcripts require an authorized manual/channel-owner source; undocumented caption endpoints and scraping are prohibited.
 
 ## 1. User accounts & cross-session memory
 
@@ -40,10 +40,11 @@ All user tables protected by Row-Level Security: each user can only read/write r
 - Deck = saved + custom words with status; feeds flashcards, sentence cloze, audio quiz. Audio stays client-side Web Speech API (free).
 - Reading/watch tracking: authenticated upserts that also call `touch_streak()`.
 
-**Video pipeline (HSK 1–6):**
-- `videos(youtube_id, title, hsk_level, channel, duration, transcript jsonb, status published|review|rejected)`.
-- Transcripts stored as token arrays `{hanzi, pinyin, hsk, meaning}` — server-side port of the current tokenizer + lexicon, so the existing tap-to-inspect drawer works unchanged.
-- Client queries `videos` filtered by `hsk_level`; user's `settings.hsk_level` drives the default filter.
+**Video pipeline (content-first, HSK at review):**
+- `videos(youtube_id, title, hsk_level nullable until review, channel, duration, transcript jsonb, status published|review|rejected)`.
+- Discovery searches Chinese entertainment (dramas, vlogs, animation, reviews, interviews), not HSK study material. New rows are **private** `review` candidates with `hsk_level = NULL`; a query never infers a level. As a queue filter, discovery drops lesson/HSK/tutorial-dominated title/channel text and videos under 180 seconds; this is not an enjoyment classifier.
+- A level is assigned only during human review, and publication requires it, along with a valid transcript, provenance, and reviewer. Transcripts stored as caption lines `{zh, pinyin, en, start_seconds, duration_seconds}`; the client looks up each displayed Han token through the shared dictionary.
+- Anonymous and authenticated clients call `get_published_videos` for safe, fresh published rows; they have no direct `videos` table access. The user's `settings.hsk_level` drives the default filter.
 
 ## 3. AI integration (sentences & reading texts)
 
@@ -58,9 +59,9 @@ One Edge Function, provider-agnostic interface:
 
 | Job | Trigger | Cadence | Failure handling |
 |---|---|---|---|
-| Video discovery (YouTube search per HSK level) | pg_cron | Weekly | Retry w/ backoff; respect API quota; skip cycle if quota low |
-| Video tagging (AI classifies HSK level from title+transcript) | Event: new candidate | On arrival | 2 retries → `review` status for manual check |
-| Transcript fetch + tokenize | Event: video approved | On arrival | Captions missing → AI transcription fallback → else reject |
+| Video discovery (YouTube search for Chinese entertainment) | pg_cron | Weekly | Retry w/ backoff; respect API quota; skip cycle if quota low; inserts private review candidates only |
+| Video tagging (AI proposes HSK level from title+transcript) | Event: new candidate | On arrival | Proposes a level only; human review assigns the final `hsk_level` before publication |
+| Transcript import + dictionary lookup | Event: authorized material supplied | On operator import | Requires provenance and human review; no unauthorized caption download or automatic AI transcription |
 | Sentence/cloze pre-generation | Event: word first saved + nightly catch-up | Event + 03:00 daily | Retry, static fallback; logged in `job_runs` |
 | Reading passage refresh | pg_cron | Nightly, per level | Serve last good cache on failure |
 | Streak rollup + stats | pg_cron | 00:05 | Idempotent (recomputable from activity) |
@@ -71,8 +72,8 @@ All jobs idempotent and re-runnable.
 ## 5. Build order
 
 1. ✅ **COMPLETE (2026-12-07):** Supabase schema + RLS + email auth + local-first sync, verified live
-2. Dictionary/deck endpoints
-3. Video pipeline: real HSK 1–6 discovery + transcripts (replaces placeholder IDs)
+2. ✅ **COMPLETE (2026-12-08):** shared CC-CEDICT dictionary, offline deck hydration, search/index correctness, verified live (70/70 Phase 2)
+3. 🚧 **REVIEW REQUIRED:** Content-first video discovery is deployed and verified. Chinese entertainment → private review candidates with NULL HSK; `PHASE3_REVIEW.md` is the unverified shortlist. Publication and real playback verification await selection, authorized transcripts and human review.
 4. AI generator + cache + guardrails
 5. pg_cron jobs + `job_runs` monitoring
 

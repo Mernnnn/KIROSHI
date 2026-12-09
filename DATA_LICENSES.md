@@ -32,8 +32,8 @@ the original CEDICT by Paul Andrew Denisowski (© 1997, 1998).
 > <https://www.mdbg.net/chinese/dictionary?page=cc-cedict>
 
 The app must display this attribution wherever dictionary content is shown. It
-is rendered in the dictionary view and global footer, together with the license
-link, modification notice, and HSK/MIT attribution.
+is rendered in the dictionary view, reader and video views, and global footer,
+together with the license link, modification notice, and HSK/MIT attribution.
 
 ### ShareAlike obligations (important)
 
@@ -170,3 +170,28 @@ transaction before running the REST upsert; otherwise the old row's unique
 `legacy_id` can collide with the new target. The importer currently performs
 upserts only: it does not delete upstream-removed entries or reconcile legacy
 aliases automatically.
+
+---
+
+## 5. YouTube video metadata and transcripts
+
+Video titles, channel names, thumbnails, duration and availability come from the
+**YouTube Data API v3**. They remain subject to the
+[YouTube API Services Terms of Service](https://developers.google.com/youtube/terms/api-services-terms-of-service)
+and [Developer Policies](https://developers.google.com/youtube/terms/developer-policies).
+The catalog stores the YouTube ID and channel/provenance fields, refreshes
+metadata within 30 calendar days, and hides stale records until refreshed.
+Playback uses the official embedded player or an external YouTube link; KIROSHI
+does not host the videos.
+
+The API's caption-availability flag does **not** grant access to caption text.
+`captions.download` is restricted to a video owner or authorized caption editor
+using OAuth. Undocumented `timedtext`, Innertube, and scraping endpoints are not
+used. A transcript can be published only from an authorized manual/channel-owner
+source, with its source and reviewer recorded in the catalog. HSK assignment,
+Chinese text, pinyin, English, and timestamps require human review.
+
+Discovery candidates enter `review` with no guessed HSK level and are invisible to learners. Reviewer
+approval does not assert ownership of third-party video or transcript content;
+operators must confirm they have permission to store and display imported
+transcripts. See `PHASE3.md` for the acceptance gates and operational workflow.

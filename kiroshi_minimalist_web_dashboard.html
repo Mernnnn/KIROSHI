@@ -112,6 +112,18 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     .rotate-y-180 {
       transform: rotateY(180deg);
     }
+    /* The official YouTube player must fill its aspect-video shell. */
+    #yt-player-mount {
+      position: absolute;
+      inset: 0;
+    }
+    #yt-player-mount iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
   </style>
 </head>
 <body class="bg-paper text-ink font-body antialiased selection:bg-signal selection:text-paper">
@@ -595,22 +607,28 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-lg">
             <div class="lg:col-span-4 flex flex-col gap-sm border border-ink p-md">
               <span class="font-label text-label-sm uppercase border-b border-ink pb-sm mb-xs">CURATED CLIPS</span>
+              <div id="video-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 border border-ink px-sm py-xs leading-relaxed">NOT LOADED</div>
+              <button type="button" id="video-retry-btn" class="hidden text-left px-sm py-xs border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">RETRY CATALOG</button>
               <div id="video-list" class="flex flex-col gap-sm"></div>
             </div>
 
             <div class="lg:col-span-8 flex flex-col gap-lg">
               <div class="border border-ink bg-paper">
-                <div class="aspect-video w-full bg-ink border-b border-ink">
-                  <iframe id="yt-player-frame" title="KIROSHI Mandarin Video Player" class="w-full h-full" src allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                <div id="yt-player-shell" class="aspect-video w-full bg-ink border-b border-ink relative">
+                  <div id="yt-player-mount" class="absolute inset-0 w-full h-full"></div>
+                  <div id="yt-player-fallback" class="hidden absolute inset-0 bg-ink text-paper p-lg flex-col items-start justify-center gap-sm font-label text-label-sm uppercase leading-relaxed whitespace-pre-line"></div>
                 </div>
                 <div class="p-lg flex flex-wrap items-center justify-between gap-md">
                   <div>
-                    <span id="video-meta-hsk" class="font-label text-label-sm uppercase opacity-70 block mb-xs">HSK-01 // 03:45</span>
-                    <h2 id="video-meta-title" class="font-headline text-headline-md text-ink">Ordering Espresso in Beijing</h2>
+                    <span id="video-meta-hsk" class="font-label text-label-sm uppercase opacity-70 block mb-xs">NOT SELECTED</span>
+                    <h2 id="video-meta-title" class="font-headline text-headline-md text-ink">SELECT A PUBLISHED VIDEO</h2>
                   </div>
-                  <button type="button" id="btn-mark-watched" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-sm uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">
-                    MARK WATCHED
-                  </button>
+                  <div class="flex flex-wrap items-center gap-sm">
+                    <a id="video-external-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-lg py-md border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap">WATCH ON YOUTUBE</a>
+                    <button type="button" id="btn-mark-watched" disabled class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-sm uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                      MARK WATCHED
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -618,6 +636,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                 <span class="font-label text-label-sm uppercase border-b border-ink pb-sm">INTERACTIVE TRANSCRIPT (CLICK LINE TO SPEAK)</span>
                 <div id="video-transcript-lines" class="flex flex-col divide-y divide-ink"></div>
               </div>
+
+              <p class="font-label text-label-sm uppercase opacity-60 leading-relaxed border-t border-ink pt-md" data-attribution="video-dictionary">
+                VIDEO TRANSCRIPT LOOKUPS: <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener noreferrer" class="underline hover:text-signal transition-colors duration-snap">CC-CEDICT</a> — <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" class="underline hover:text-signal transition-colors duration-snap">CC BY-SA 4.0</a> — MODIFIED: PINYIN / GLOSS NORMALISATION.
+              </p>
             </div>
           </div>
         </section>
@@ -832,80 +854,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         }
       ];
 
-      const VIDEOS = [
-        {
-          id: 'v1', hsk: 1, duration: '03:45', title: 'Ordering Espresso in Beijing', ytId: 'dQw4w9WgXcQ',
-          transcript: [
-            { time: '00:08', zh: '你好，我要一杯冰美式咖啡。', pinyin: 'Nǐ hǎo, wǒ yào yī bēi bīng měi shì kā fēi.', en: 'Hello, I would like an iced Americano.' },
-            { time: '00:16', zh: '请问在这里喝还是带走？', pinyin: 'Qǐng wèn zài zhè lǐ hē hái shì dài zǒu?', en: 'For here or to go?' },
-            { time: '00:24', zh: '在这里喝，谢谢。', pinyin: 'Zài zhè lǐ hē, xiè xie.', en: 'For here, thank you.' }
-          ]
-        },
-        {
-          id: 'v2', hsk: 2, duration: '05:12', title: 'Subway Transfer & Directions', ytId: 'M7lc1UVf-VE',
-          transcript: [
-            { time: '00:12', zh: '请问去国贸站怎么坐地铁？', pinyin: 'Qǐng wèn qù Guó mào zhàn zěn me zuò dì tiě?', en: 'Excuse me, how do I take the subway to Guomao Station?' },
-            { time: '00:21', zh: '坐一号线，然后换乘十号线。', pinyin: 'Zuò yī hào xiàn, rán hòu huàn chéng shí hào xiàn.', en: 'Take Line 1, then transfer to Line 10.' },
-            { time: '00:34', zh: '我明白了，非常感谢。', pinyin: 'Wǒ míng bai le, fēi cháng gǎn xiè.', en: 'I understand now, thank you very much.' }
-          ]
-        },
-        {
-          id: 'v3', hsk: 4, duration: '07:30', title: 'Swiss Typography & Grid Systems', ytId: 'ysz5S6PUM-U',
-          transcript: [
-            { time: '00:15', zh: '好的排版必须建立在清晰的网格结构之上。', pinyin: 'Hǎo de pái bǎn bì xū jiàn lì zài qīng xī de wǎng gé jié gòu zhī shàng.', en: 'Good typography must be built upon a clear grid structure.' },
-            { time: '00:29', zh: '高对比度的色彩能迅速引导视觉焦点。', pinyin: 'Gāo duì bǐ dù de sè cǎi néng xùn sù yǐn dǎo shì jué jiāo diǎn.', en: 'High-contrast color rapidly guides visual focus.' }
-          ]
-        },
-        {
-          id: 'v4', hsk: 3, duration: '04:20', title: 'Morning Routine in Chengdu', ytId: 'M7lc1UVf-VE',
-          transcript: [
-            { time: '00:09', zh: '我每天早上七点起床，然后去公园跑步。', pinyin: 'Wǒ měi tiān zǎo shang qī diǎn qǐ chuáng, rán hòu qù gōng yuán pǎo bù.', en: 'I get up at seven every morning, then go running in the park.' },
-            { time: '00:18', zh: '跑步以后，我喜欢喝一杯热茶。', pinyin: 'Pǎo bù yǐ hòu, wǒ xǐ huan hē yī bēi rè chá.', en: 'After running, I like to drink a cup of hot tea.' },
-            { time: '00:27', zh: '这样的习惯让我一整天都很有精神。', pinyin: 'Zhè yàng de xí guàn ràng wǒ yī zhěng tiān dōu hěn yǒu jīng shen.', en: 'This habit keeps me energetic all day long.' }
-          ]
-        },
-        {
-          id: 'v5', hsk: 3, duration: '06:05', title: 'Asking for Directions to the Museum', ytId: 'ysz5S6PUM-U',
-          transcript: [
-            { time: '00:11', zh: '打扰一下，请问博物馆怎么走？', pinyin: 'Dǎ rǎo yī xià, qǐng wèn bó wù guǎn zěn me zǒu?', en: 'Excuse me, how do I get to the museum?' },
-            { time: '00:20', zh: '一直往前走，第二个路口向右转。', pinyin: 'Yī zhí wǎng qián zǒu, dì èr gè lù kǒu xiàng yòu zhuǎn.', en: 'Go straight ahead and turn right at the second intersection.' },
-            { time: '00:31', zh: '大概要走十分钟左右。', pinyin: 'Dà gài yào zǒu shí fēn zhōng zuǒ yòu.', en: 'It takes about ten minutes on foot.' }
-          ]
-        },
-        {
-          id: 'v6', hsk: 5, duration: '08:40', title: 'Designing a Minimalist Interior', ytId: 'dQw4w9WgXcQ',
-          transcript: [
-            { time: '00:14', zh: '极简设计的核心是减法，而不是加法。', pinyin: 'Jí jiǎn shè jì de hé xīn shì jiǎn fǎ, ér bú shì jiā fǎ.', en: 'The core of minimalist design is subtraction, not addition.' },
-            { time: '00:26', zh: '我们只保留真正必要的家具和光线。', pinyin: 'Wǒ men zhǐ bǎo liú zhēn zhèng bì yào de jiā jù hé guāng xiàn.', en: 'We keep only the furniture and light that are truly necessary.' },
-            { time: '00:39', zh: '空间的秩序感来自重复与留白。', pinyin: 'Kōng jiān de zhì xù gǎn lái zì chóng fù yǔ liú bái.', en: 'A sense of spatial order comes from repetition and negative space.' }
-          ]
-        },
-        {
-          id: 'v7', hsk: 5, duration: '09:15', title: 'How Language Shapes Thinking', ytId: 'M7lc1UVf-VE',
-          transcript: [
-            { time: '00:12', zh: '语言不只是工具，它也影响我们的思维方式。', pinyin: 'Yǔ yán bù zhǐ shì gōng jù, tā yě yǐng xiǎng wǒ men de sī wéi fāng shì.', en: 'Language is not just a tool; it also shapes the way we think.' },
-            { time: '00:25', zh: '学习一门新语言，等于获得一种新视角。', pinyin: 'Xué xí yī mén xīn yǔ yán, děng yú huò dé yī zhǒng xīn shì jiǎo.', en: 'Learning a new language is like gaining a new perspective.' },
-            { time: '00:41', zh: '长期坚持练习，才能真正掌握它。', pinyin: 'Cháng qī jiān chí liàn xí, cái néng zhēn zhèng zhǎng wò tā.', en: 'Only long-term, persistent practice leads to real mastery.' }
-          ]
-        },
-        {
-          id: 'v8', hsk: 6, duration: '11:02', title: 'Structural Engineering: Bridge Loads', ytId: 'ysz5S6PUM-U',
-          transcript: [
-            { time: '00:13', zh: '这座桥的结构设计必须承受极端的风力。', pinyin: 'Zhè zuò qiáo de jié gòu shè jì bì xū chéng shòu jí duān de fēng lì.', en: 'The bridge’s structural design must withstand extreme wind loads.' },
-            { time: '00:28', zh: '工程师用精密的模型反复验证每一个节点。', pinyin: 'Gōng chéng shī yòng jīng mì de mó xíng fǎn fù yàn zhèng měi yī gè jié diǎn.', en: 'Engineers repeatedly verify every node with precise models.' },
-            { time: '00:44', zh: '任何细微的误差都可能带来严重的后果。', pinyin: 'Rèn hé xì wēi de wù chā dōu kě néng dài lái yán zhòng de hòu guǒ.', en: 'Any subtle error can lead to serious consequences.' }
-          ]
-        },
-        {
-          id: 'v9', hsk: 6, duration: '12:18', title: 'The Logic of Classical Chinese Aesthetics', ytId: 'dQw4w9WgXcQ',
-          transcript: [
-            { time: '00:16', zh: '中国古典美学强调含蓄与意境，而非直白的表达。', pinyin: 'Zhōng guó gǔ diǎn měi xué qiáng diào hán xù yǔ yì jìng, ér fēi zhí bái de biǎo dá.', en: 'Classical Chinese aesthetics emphasizes subtlety and mood rather than direct expression.' },
-            { time: '00:33', zh: '画家凝视远山，在空白处留下想象的余地。', pinyin: 'Huà jiā níng shì yuǎn shān, zài kòng bái chù liú xià xiǎng xiàng de yú dì.', en: 'The painter gazes at distant mountains, leaving room for imagination in the blank space.' },
-            { time: '00:49', zh: '这种秩序感，正是东方设计的精神内核。', pinyin: 'Zhè zhǒng zhì xù gǎn, zhèng shì dōng fāng shè jì de jīng shén nèi hé.', en: 'This sense of order is the spiritual core of Eastern design.' }
-          ]
-        }
-      ];
-
       const defaultState = {
         activeView: 'dashboard',
         savedIds: ['w1', 'w2', 'w5', 'w9', 'w13', 'w18'],
@@ -1008,8 +956,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       let aqScore = 0;
       let aqCurrentWord = null;
       let activeStoryId = STORIES[0].id;
-      let activeVideoId = VIDEOS[0].id;
-      let videoFilterHsk = 'ALL';
+      // Phase 3: no fabricated selection. The initial HSK filter is taken from
+      // the persisted preference exactly once; after that the user's choice
+      // (including ALL) always wins.
+      let activeVideoId = null;
+      let videoFilterHsk = (state.hskLevel >= 1 && state.hskLevel <= 6) ? String(state.hskLevel) : 'ALL';
       let drawerWord = null;
       let aqAnswered = false;
 
@@ -1937,93 +1888,180 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         });
       }
 
-      function openWordDrawer(tok) {
-        const known = DICTIONARY.find(w => w.hanzi === tok.hanzi);
-        drawerWord = known || tok;
-        document.getElementById('drawer-hsk').textContent = 'HSK-0' + (drawerWord.hsk || 1);
+      // ---------- inspector drawer state ----------
+      // drawerSource distinguishes the reader (existing custom_ fallback) from
+      // video tokens, which may only ever save curated or deterministic
+      // cedict_ ids. drawerLookup tracks remote hydration for video tokens.
+      let drawerSource = 'reader';
+      let drawerLookupSeq = 0;
+      let drawerLookupStatus = 'idle'; // idle | pending | ready | none | error
+      let drawerLookupId = null;
+
+      function drawerSetSaveButton(label, enabled, extraClass) {
+        const btn = document.getElementById('drawer-save-btn');
+        if (!btn) return;
+        btn.textContent = label;
+        btn.disabled = !enabled;
+        btn.classList.toggle('opacity-40', !enabled);
+        btn.classList.toggle('cursor-not-allowed', !enabled);
+        btn.classList.toggle('cursor-pointer', !!enabled);
+        if (extraClass) btn.classList.add(extraClass);
+      }
+
+      function drawerRenderKnown() {
+        if (!drawerWord) return;
+        document.getElementById('drawer-hsk').textContent = hskTag(drawerWord.hsk);
         document.getElementById('drawer-hanzi').textContent = drawerWord.hanzi;
-        document.getElementById('drawer-pinyin').textContent = drawerWord.pinyin;
-        document.getElementById('drawer-meaning').textContent = drawerWord.meaning;
-        document.getElementById('drawer-save-btn').textContent = (known && state.savedIds.includes(known.id)) ? 'SAVED IN DECK ✓' : 'SAVE TO DECK';
+        document.getElementById('drawer-pinyin').textContent = drawerWord.pinyin || '—';
+        document.getElementById('drawer-meaning').textContent = drawerWord.meaning || 'No definition available.';
+      }
+
+      // The id a video token would save: a curated w-id always wins, otherwise
+      // the deterministic cedict_ id from the remote lookup. Never custom_.
+      function videoDrawerSaveId() {
+        if (!drawerWord) return null;
+        const curated = DICTIONARY.find(w => /^w\d+$/.test(w.id) && w.hanzi === drawerWord.hanzi);
+        if (curated) return curated.id;
+        if (drawerLookupStatus === 'ready' && drawerLookupId && isRemoteWordId(drawerLookupId)) {
+          return drawerLookupId;
+        }
+        return null;
+      }
+
+      function drawerSetVideoSaveButton() {
+        const id = videoDrawerSaveId();
+        if (id) {
+          drawerSetSaveButton(state.savedIds.includes(id) ? 'SAVED IN DECK ✓' : 'SAVE TO DECK', true);
+          return;
+        }
+        drawerSetSaveButton(
+          drawerLookupStatus === 'pending' ? 'LOOKING UP…'
+            : drawerLookupStatus === 'error' ? 'LOOKUP FAILED'
+            : drawerLookupStatus === 'none' ? 'NO DICTIONARY MATCH'
+            : 'NO DICTIONARY MATCH',
+          false
+        );
+      }
+
+      // Video tokens: immediately show what is known, then hydrate the exact
+      // definition via search_dictionary + remoteRowToWord(row,false). Only the
+      // newest lookup may paint, and only while its token is still on screen.
+      function hydrateVideoToken(tok, known) {
+        const seq = ++drawerLookupSeq;
+        const hanzi = tok.hanzi;
+        drawerLookupStatus = 'pending';
+        drawerLookupId = known ? known.id : null;
+        if (!known) drawerSetSaveButton('LOOKING UP…', false);
+
+        const cached = Array.from(remoteWordsById.values()).find((w) => w.hanzi === hanzi);
+        if (cached) {
+          if (seq !== drawerLookupSeq) return;
+          drawerLookupStatus = 'ready';
+          drawerLookupId = known ? known.id : cached.id;
+          // Keep curated data (if any) on screen; otherwise paint the cached row.
+          if (!known) {
+            drawerWord = Object.assign({}, drawerWord, cached, { hanzi: hanzi });
+            drawerRenderKnown();
+          }
+          drawerSetVideoSaveButton();
+          return;
+        }
+
+        const client = activeSupabaseClient();
+        if (!client || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+          drawerLookupStatus = known ? 'ready' : 'error';
+          if (known) drawerSetVideoSaveButton();
+          else drawerSetSaveButton('LOOKUP UNAVAILABLE', false);
+          return;
+        }
+        Promise.resolve(client.rpc('search_dictionary', { q: hanzi, p_hsk: null, p_limit: 20 }))
+          .then((res) => {
+            if (seq !== drawerLookupSeq) return;
+            if (res && res.error) throw res.error;
+            const rows = Array.isArray(res && res.data) ? res.data : [];
+            let word = null;
+            rows.forEach((row) => {
+              if (word) return;
+              const candidate = remoteRowToWord(row, false);
+              if (!candidate || candidate.hanzi !== hanzi) return;
+              if (!isRemoteWordId(candidate.id)) return;
+              word = candidate;
+            });
+            if (!word) {
+              drawerLookupStatus = known ? 'ready' : 'none';
+              drawerSetVideoSaveButton();
+              return;
+            }
+            lruSet(remoteWordsById, word.id, word, REMOTE_WORD_LIMIT);
+            drawerWord = Object.assign({}, drawerWord, word, { hanzi: hanzi });
+            drawerLookupStatus = 'ready';
+            drawerLookupId = word.id;
+            drawerRenderKnown();
+            drawerSetVideoSaveButton();
+          })
+          .catch(() => {
+            if (seq !== drawerLookupSeq) return;
+            drawerLookupStatus = known ? 'ready' : 'error';
+            if (known) drawerSetVideoSaveButton();
+            else drawerSetSaveButton('LOOKUP FAILED', false);
+          });
+      }
+
+      function openWordDrawer(tok, options) {
+        const opts = options || {};
+        drawerSource = opts.source === 'video' ? 'video' : 'reader';
+        // Invalidate any previous token's in-flight lookup before painting.
+        drawerLookupSeq++;
+        const known = drawerSource === 'video'
+          ? DICTIONARY.find(w => /^w\d+$/.test(w.id) && w.hanzi === tok.hanzi)
+          : DICTIONARY.find(w => w.hanzi === tok.hanzi);
+        drawerWord = known || tok;
+        drawerLookupStatus = 'idle';
+        drawerLookupId = known ? known.id : null;
+        // Paint whatever is already known BEFORE any network call.
+        drawerRenderKnown();
+        if (drawerSource === 'video') {
+          // A local curated hit shows immediately; a remote token shows the
+          // token itself plus an honest pending label.
+          drawerLookupStatus = known ? 'ready' : 'pending';
+          if (known) drawerSetVideoSaveButton();
+          else drawerSetSaveButton('LOOKING UP…', false);
+        } else {
+          drawerSetSaveButton((known && state.savedIds.includes(known.id)) ? 'SAVED IN DECK ✓' : 'SAVE TO DECK', true);
+        }
         const backdrop = document.getElementById('word-drawer-backdrop');
         backdrop.classList.remove('hidden');
         backdrop.classList.add('flex');
         speakZh(tok.hanzi);
+        // Video tokens always hydrate their exact CC-CEDICT definition; curated
+        // local data is replaced only by a matching remote row.
+        if (drawerSource === 'video') hydrateVideoToken(tok, known || null);
       }
 
       function closeWordDrawer() {
+        // Any in-flight lookup for the closed token must never paint later.
+        drawerLookupSeq++;
+        drawerSource = 'reader';
+        drawerLookupStatus = 'idle';
         const backdrop = document.getElementById('word-drawer-backdrop');
         backdrop.classList.add('hidden');
         backdrop.classList.remove('flex');
       }
 
-      const TRANSCRIPT_LEXICON = {
-        '你好': ['nǐ hǎo', 1, 'Hello.'], '我': ['wǒ', 1, 'I; me.'], '要': ['yào', 1, 'To want.'],
-        '一杯': ['yī bēi', 1, 'One cup of.'], '冰': ['bīng', 2, 'Iced; ice.'], '美式': ['měi shì', 3, 'American-style.'],
-        '咖啡': ['kā fēi', 1, 'Coffee.'], '请问': ['qǐng wèn', 1, 'Excuse me; may I ask.'],
-        '在': ['zài', 1, 'At; in.'], '这里': ['zhè lǐ', 1, 'Here.'], '喝': ['hē', 1, 'To drink.'],
-        '还是': ['hái shì', 2, 'Or (in a question).'], '带走': ['dài zǒu', 2, 'To take away.'], '谢谢': ['xiè xie', 1, 'Thank you.'],
-        '去': ['qù', 1, 'To go.'], '国贸站': ['Guó mào zhàn', 3, 'Guomao Station.'], '怎么': ['zěn me', 1, 'How.'],
-        '坐': ['zuò', 1, 'To take (transport); to sit.'], '地铁': ['dì tiě', 1, 'Subway.'], '一号线': ['yī hào xiàn', 2, 'Line 1.'],
-        '然后': ['rán hòu', 2, 'Then; afterwards.'], '换乘': ['huàn chéng', 4, 'To transfer (transport).'],
-        '十号线': ['shí hào xiàn', 2, 'Line 10.'], '了': ['le', 1, 'Completed-action particle.'], '非常': ['fēi cháng', 2, 'Very; extremely.'],
-        '感谢': ['gǎn xiè', 3, 'To thank; gratitude.'], '每天': ['měi tiān', 1, 'Every day.'], '早上': ['zǎo shang', 1, 'Morning.'],
-        '七点': ['qī diǎn', 1, 'Seven o’clock.'], '起床': ['qǐ chuáng', 1, 'To get out of bed.'], '公园': ['gōng yuán', 1, 'Park.'],
-        '跑步': ['pǎo bù', 2, 'To run; jogging.'], '以后': ['yǐ hòu', 2, 'After; afterwards.'], '热茶': ['rè chá', 2, 'Hot tea.'],
-        '这样': ['zhè yàng', 2, 'Like this; in this way.'], '让': ['ràng', 2, 'To let; to make.'], '一整天': ['yī zhěng tiān', 3, 'All day long.'],
-        '都': ['dōu', 1, 'All; both.'], '很': ['hěn', 1, 'Very.'], '有精神': ['yǒu jīng shen', 3, 'Energetic.'],
-        '打扰': ['dǎ rǎo', 3, 'To disturb; excuse me.'], '一下': ['yī xià', 1, 'For a moment; briefly.'],
-        '博物馆': ['bó wù guǎn', 2, 'Museum.'], '走': ['zǒu', 1, 'To walk; to go.'], '一直': ['yī zhí', 2, 'Straight; continuously.'],
-        '往前': ['wǎng qián', 3, 'Forward; ahead.'], '第二个': ['dì èr gè', 2, 'The second one.'], '路口': ['lù kǒu', 3, 'Intersection.'],
-        '向右转': ['xiàng yòu zhuǎn', 2, 'Turn right.'], '大概': ['dà gài', 3, 'Approximately; probably.'],
-        '十分钟': ['shí fēn zhōng', 1, 'Ten minutes.'], '左右': ['zuǒ yòu', 2, 'Approximately; around.'],
-        '好': ['hǎo', 1, 'Good.'], '的': ['de', 1, 'Structural particle.'], '排版': ['pái bǎn', 4, 'Typography; layout.'],
-        '必须': ['bì xū', 2, 'Must; have to.'], '建立': ['jiàn lì', 5, 'To establish; to build.'], '清晰': ['qīng xī', 5, 'Clear; distinct.'],
-        '网格': ['wǎng gé', 5, 'Grid.'], '之上': ['zhī shàng', 4, 'Above; upon.'], '高': ['gāo', 1, 'High.'],
-        '对比度': ['duì bǐ dù', 5, 'Contrast ratio.'], '色彩': ['sè cǎi', 4, 'Color.'], '能': ['néng', 1, 'Can; able to.'],
-        '迅速': ['xùn sù', 4, 'Rapid; swift.'], '引导': ['yǐn dǎo', 4, 'To guide.'], '视觉': ['shì jué', 5, 'Visual; vision.'],
-        '焦点': ['jiāo diǎn', 5, 'Focus; focal point.'], '极简': ['jí jiǎn', 5, 'Minimalist.'], '设计': ['shè jì', 3, 'Design.'],
-        '核心': ['hé xīn', 4, 'Core.'], '是': ['shì', 1, 'To be.'], '减法': ['jiǎn fǎ', 5, 'Subtraction.'],
-        '而': ['ér', 3, 'And yet; but.'], '不是': ['bú shì', 1, 'Is not.'], '加法': ['jiā fǎ', 5, 'Addition.'],
-        '我们': ['wǒ men', 1, 'We; us.'], '只': ['zhǐ', 2, 'Only.'], '保留': ['bǎo liú', 4, 'To retain; to keep.'],
-        '真正': ['zhēn zhèng', 3, 'Genuine; true.'], '必要': ['bì yào', 3, 'Necessary.'], '家具': ['jiā jù', 3, 'Furniture.'],
-        '和': ['hé', 1, 'And.'], '光线': ['guāng xiàn', 4, 'Light; illumination.'], '空间': ['kōng jiān', 3, 'Space.'],
-        '感': ['gǎn', 3, 'Sense; feeling.'], '来自': ['lái zì', 3, 'To come from.'], '重复': ['chóng fù', 3, 'Repetition; to repeat.'],
-        '与': ['yǔ', 4, 'And; with.'], '留白': ['liú bái', 5, 'Negative space; intentional blank space.'],
-        '语言': ['yǔ yán', 4, 'Language.'], '不只': ['bù zhǐ', 3, 'Not only.'], '工具': ['gōng jù', 3, 'Tool.'],
-        '它': ['tā', 1, 'It.'], '也': ['yě', 1, 'Also.'], '影响': ['yǐng xiǎng', 3, 'To influence; influence.'],
-        '思维': ['sī wéi', 5, 'Thinking; thought.'], '方式': ['fāng shì', 3, 'Way; method.'], '一门': ['yī mén', 2, 'One (language/course).'],
-        '新': ['xīn', 1, 'New.'], '等于': ['děng yú', 4, 'To equal; to be equivalent to.'], '获得': ['huò dé', 4, 'To obtain; to gain.'],
-        '一种': ['yī zhǒng', 2, 'A kind of.'], '视角': ['shì jiǎo', 5, 'Perspective; viewpoint.'], '长期': ['cháng qī', 4, 'Long-term.'],
-        '练习': ['liàn xí', 1, 'To practice; exercise.'], '才': ['cái', 3, 'Only then.'], '掌握': ['zhǎng wò', 4, 'To master; to grasp.'],
-        '这座': ['zhè zuò', 3, 'This (bridge/building).'], '桥': ['qiáo', 3, 'Bridge.'], '承受': ['chéng shòu', 5, 'To withstand; to bear.'],
-        '极端': ['jí duān', 5, 'Extreme.'], '风力': ['fēng lì', 5, 'Wind force.'], '工程师': ['gōng chéng shī', 4, 'Engineer.'],
-        '用': ['yòng', 1, 'To use.'], '模型': ['mó xíng', 4, 'Model.'], '反复': ['fǎn fù', 4, 'Repeatedly.'],
-        '验证': ['yàn zhèng', 5, 'To verify; verification.'], '每一个': ['měi yī gè', 1, 'Every; each.'], '节点': ['jié diǎn', 5, 'Node; junction.'],
-        '任何': ['rèn hé', 3, 'Any.'], '细微': ['xì wēi', 5, 'Subtle; minute.'], '误差': ['wù chā', 5, 'Error; deviation.'],
-        '可能': ['kě néng', 1, 'Possible; may.'], '带来': ['dài lái', 4, 'To bring about.'], '严重': ['yán zhòng', 3, 'Serious; severe.'],
-        '后果': ['hòu guǒ', 4, 'Consequence.'], '中国': ['Zhōng guó', 1, 'China.'], '古典': ['gǔ diǎn', 5, 'Classical.'],
-        '美学': ['měi xué', 5, 'Aesthetics.'], '强调': ['qiáng diào', 4, 'To emphasize.'], '含蓄': ['hán xù', 6, 'Subtlety; restraint.'],
-        '意境': ['yì jìng', 6, 'Artistic mood; evocative atmosphere.'], '而非': ['ér fēi', 5, 'Rather than.'],
-        '直白': ['zhí bái', 5, 'Direct; explicit.'], '表达': ['biǎo dá', 3, 'To express; expression.'], '画家': ['huà jiā', 3, 'Painter; artist.'],
-        '远山': ['yuǎn shān', 4, 'Distant mountains.'], '空白处': ['kòng bái chù', 5, 'Blank area.'], '留下': ['liú xià', 3, 'To leave behind.'],
-        '想象': ['xiǎng xiàng', 3, 'Imagination; to imagine.'], '余地': ['yú dì', 5, 'Room; leeway.'], '这种': ['zhè zhǒng', 2, 'This kind of.'],
-        '正是': ['zhèng shì', 4, 'Precisely is.'], '东方': ['dōng fāng', 3, 'The East; oriental.'], '精神': ['jīng shén', 3, 'Spirit; essence.'],
-        '内核': ['nèi hé', 5, 'Inner core.']
-      };
 
+      // A token carries only what is locally known. Unknown words stay
+      // inspectable with empty pinyin and no HSK rank (rendered UNRANKED).
       function transcriptToken(ch) {
-        const entry = TRANSCRIPT_LEXICON[ch];
-        if (entry) return { hanzi: ch, pinyin: entry[0], hsk: entry[1], meaning: entry[2] };
-        return { hanzi: ch, pinyin: '', hsk: 0, meaning: '' };
+        return { hanzi: ch, pinyin: '', hsk: null, meaning: '' };
       }
 
-      // Longest-match-first tokenization against the dictionary and transcript lexicon.
+      // Longest-match-first segmentation against the curated dictionary. A local
+      // hit carries curated data; every other character is a bare, still
+      // inspectable Han token. Nothing about a remote transcript is invented.
       function tokenizeTranscript(zh) {
-        const words = [...new Set([
-          ...DICTIONARY.map(w => w.hanzi),
-          ...Object.keys(TRANSCRIPT_LEXICON)
-        ])].sort((a, b) => b.length - a.length);
+        const words = [...new Set(DICTIONARY.map(w => w.hanzi))]
+          .filter((w) => w.length > 1)
+          .sort((a, b) => b.length - a.length);
         const tokens = [];
         let i = 0;
         while (i < zh.length) {
@@ -2042,6 +2080,833 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return tokens;
       }
 
+// ============================================================
+      // PHASE 3 — REAL VIDEO CATALOG
+      // Published rows only, fetched lazily when the Videos view opens.
+      // Every row is re-validated client-side; nothing is fabricated and no
+      // transcript/title/duration is invented as a fallback.
+      // ============================================================
+      const VIDEO_CACHE_VERSION = 1;
+      const VIDEO_CACHE_KEY = 'kiroshi_videos_cache_v' + VIDEO_CACHE_VERSION;
+      const VIDEO_CACHE_MAX_BYTES = 512 * 1024;
+      const VIDEO_FRESH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+      const VIDEO_MAX_DURATION = 24 * 60 * 60;
+      const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+      const VIDEO_HAN_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+      const VIDEO_MAX_LINES = 2000;
+
+      // Catalog state. `videoCatalogStatus` distinguishes every honest state:
+      //   idle | loading | ready | empty | offline
+      // `ready` is an authoritative network result, `empty` is an authoritative
+      // empty result (which also clears the cache), `offline` is a failed call
+      // (which may still show validated cached rows).
+      let videoCatalog = [];
+      let videoCatalogStatus = 'idle';
+      let videoCatalogSource = 'none'; // none | cache | memory | network
+      let videoCatalogError = '';
+      let videoCatalogSavedAt = null;
+      let videoCatalogSeq = 0;
+      let videoCatalogSettledAt = 0;
+      let videoCatalogPromise = null;
+
+      // YouTube IFrame API state.
+      let ytApiPromise = null;
+      let ytPlayer = null;
+      let ytPlayerVideoId = null;
+      let ytRequestedVideoId = null;
+      let ytPlayerSeq = 0;
+      // An embed/API failure is not retried automatically on every repaint; only
+      // a new selection (or an explicit retry) clears it.
+      let ytFailedVideoId = null;
+
+      function videoDurationLabel(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        const mm = String(m).padStart(2, '0');
+        const ss = String(s).padStart(2, '0');
+        return h > 0 ? h + ':' + mm + ':' + ss : mm + ':' + ss;
+      }
+
+      function videoTimestamp(seconds) {
+        return videoDurationLabel(seconds);
+      }
+
+      function videoText(value, max) {
+        if (typeof value !== 'string') return null;
+        const text = value.trim();
+        if (!text || text.length > max) return null;
+        return text;
+      }
+
+      function videoDate(value, minMs, maxMs) {
+        if (typeof value !== 'string' || !value.trim()) return null;
+        const ms = Date.parse(value);
+        if (!Number.isFinite(ms)) return null;
+        if (ms < minMs || ms > maxMs) return null;
+        return new Date(ms).toISOString();
+      }
+
+      function videoHttpUrl(value, max) {
+        if (typeof value !== 'string') return null;
+        const text = value.trim();
+        if (!text || text.length > max) return null;
+        let parsed;
+        try { parsed = new URL(text); } catch (e) { return null; }
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+        return parsed.href;
+      }
+
+      // Mirrors public.video_transcript_valid(jsonb): at least one line, zh with
+      // Han, bounded pinyin/en, finite non-negative starts, positive durations,
+      // non-decreasing starts and the same aggregate caps.
+      function sanitizeVideoTranscript(raw) {
+        if (!Array.isArray(raw)) return null;
+        if (raw.length < 1 || raw.length > VIDEO_MAX_LINES) return null;
+        const lines = [];
+        let prevStart = 0;
+        let totalZh = 0;
+        let totalPinyin = 0;
+        let totalEn = 0;
+        for (let i = 0; i < raw.length; i++) {
+          const line = raw[i];
+          if (!line || typeof line !== 'object' || Array.isArray(line)) return null;
+          if (typeof line.zh !== 'string') return null;
+          const zh = line.zh.trim();
+          if (!zh || zh.length > 500 || !VIDEO_HAN_RE.test(zh)) return null;
+          const rawPinyin = line.pinyin == null ? '' : line.pinyin;
+          const rawEn = line.en == null ? '' : line.en;
+          if (typeof rawPinyin !== 'string' || typeof rawEn !== 'string') return null;
+          const pinyin = rawPinyin.trim();
+          const en = rawEn.trim();
+          if (pinyin.length > 1000 || en.length > 1000) return null;
+          const start = line.start_seconds;
+          const duration = line.duration_seconds;
+          if (typeof start !== 'number' || !Number.isFinite(start) || start < 0) return null;
+          if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return null;
+          if (start < prevStart) return null;
+          prevStart = start;
+          totalZh += zh.length;
+          totalPinyin += pinyin.length;
+          totalEn += en.length;
+          lines.push({
+            zh: zh,
+            pinyin: pinyin,
+            en: en,
+            start_seconds: start,
+            duration_seconds: duration
+          });
+        }
+        if (totalZh > 200000 || totalPinyin > 400000 || totalEn > 400000) return null;
+        try {
+          if (new TextEncoder().encode(JSON.stringify(lines)).length > 4 * 1024 * 1024) return null;
+        } catch (e) {
+          return null;
+        }
+        return lines;
+      }
+
+      // Strict row validation. A malformed published row is dropped rather than
+      // rendered, and an all-invalid non-empty response is treated as a failure
+      // instead of an authoritative empty catalog.
+      function sanitizeVideoRow(raw, nowMs) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const youtubeId = typeof raw.youtube_id === 'string' ? raw.youtube_id.trim() : '';
+        if (!YT_ID_RE.test(youtubeId)) return null;
+        if (raw.id !== 'yt_' + youtubeId) return null;
+        const title = videoText(raw.title, 300);
+        if (!title) return null;
+        const hsk = raw.hsk_level;
+        if (typeof hsk !== 'number' || !Number.isInteger(hsk) || hsk < 1 || hsk > 6) return null;
+        const channelName = videoText(raw.channel_name, 200);
+        const channelId = videoText(raw.channel_id, 200);
+        if (!channelName || !channelId) return null;
+        const duration = raw.duration_seconds;
+        if (typeof duration !== 'number' || !Number.isInteger(duration) ||
+            duration < 0 || duration > VIDEO_MAX_DURATION) return null;
+        const reference = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+        const publishedAt = videoDate(raw.published_at, Date.UTC(2005, 0, 1), reference + 7 * 24 * 60 * 60 * 1000);
+        if (!publishedAt) return null;
+        const thumbnailUrl = videoHttpUrl(raw.thumbnail_url, 2000);
+        if (!thumbnailUrl) return null;
+        const transcript = sanitizeVideoTranscript(raw.transcript);
+        if (!transcript) return null;
+        let transcriptSource = null;
+        if (raw.transcript_source != null) {
+          transcriptSource = videoText(raw.transcript_source, 300);
+          if (!transcriptSource) return null;
+        }
+        const lastRefreshedAt = videoDate(
+          raw.last_refreshed_at,
+          reference - VIDEO_FRESH_WINDOW_MS,
+          reference + 24 * 60 * 60 * 1000
+        );
+        if (!lastRefreshedAt) return null;
+        return {
+          id: 'yt_' + youtubeId,
+          youtubeId: youtubeId,
+          title: title,
+          hsk: hsk,
+          channelName: channelName,
+          channelId: channelId,
+          durationSeconds: duration,
+          publishedAt: publishedAt,
+          thumbnailUrl: thumbnailUrl,
+          transcript: transcript,
+          transcriptSource: transcriptSource,
+          captionAvailable: raw.caption_available === true,
+          lastRefreshedAt: lastRefreshedAt
+        };
+      }
+
+      function videoRowToWire(row) {
+        return {
+          id: row.id,
+          youtube_id: row.youtubeId,
+          title: row.title,
+          hsk_level: row.hsk,
+          channel_name: row.channelName,
+          channel_id: row.channelId,
+          duration_seconds: row.durationSeconds,
+          published_at: row.publishedAt,
+          thumbnail_url: row.thumbnailUrl,
+          transcript: row.transcript,
+          transcript_source: row.transcriptSource,
+          caption_available: row.captionAvailable,
+          last_refreshed_at: row.lastRefreshedAt
+        };
+      }
+
+      // Versioned last-known-good cache. Public (not per-account), size-bounded
+      // and validated on read; invalid rows are dropped, an unreadable or
+      // oversized payload is ignored, and an empty catalog is never cached.
+      function readVideoCache() {
+        try {
+          const raw = window.localStorage.getItem(VIDEO_CACHE_KEY);
+          if (!raw || raw.length > VIDEO_CACHE_MAX_BYTES) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') return null;
+          if (parsed.v !== VIDEO_CACHE_VERSION) return null;
+          if (typeof parsed.savedAt !== 'string') return null;
+          const savedMs = Date.parse(parsed.savedAt);
+          if (!Number.isFinite(savedMs)) return null;
+          if (!Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
+          const now = Date.now();
+          const rows = [];
+          parsed.rows.forEach((rawRow) => {
+            const row = sanitizeVideoRow(rawRow, now);
+            if (row) rows.push(row);
+          });
+          if (rows.length === 0) return null;
+          return { rows: rows, savedAt: parsed.savedAt };
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function writeVideoCache(rows) {
+        try {
+          if (!Array.isArray(rows) || rows.length === 0) {
+            window.localStorage.removeItem(VIDEO_CACHE_KEY);
+            return;
+          }
+          const payload = JSON.stringify({
+            v: VIDEO_CACHE_VERSION,
+            savedAt: new Date().toISOString(),
+            rows: rows.map(videoRowToWire)
+          });
+          if (payload.length > VIDEO_CACHE_MAX_BYTES) return;
+          window.localStorage.setItem(VIDEO_CACHE_KEY, payload);
+        } catch (e) {}
+      }
+
+      function clearVideoCache() {
+        try { window.localStorage.removeItem(VIDEO_CACHE_KEY); } catch (e) {}
+      }
+
+      function videoCatalogSummary() {
+        return {
+          status: videoCatalogStatus,
+          source: videoCatalogSource,
+          error: videoCatalogError,
+          count: videoCatalog.length,
+          filter: videoFilterHsk,
+          activeVideoId: activeVideoId,
+          cachedAt: videoCatalogSavedAt,
+          settledAt: videoCatalogSettledAt ? new Date(videoCatalogSettledAt).toISOString() : null
+        };
+      }
+
+      function videosRequest(client, seq) {
+        // Exact contract: all levels, hard cap 100.
+        const params = { p_hsk: null, p_limit: 100 };
+        return Promise.resolve()
+          .then(() => client.rpc('get_published_videos', params))
+          .then((res) => {
+            // Sequence guard: a newer load/filter render owns the catalog now.
+            if (seq !== videoCatalogSeq) return videoCatalogSummary();
+            if (!res || res.error) throw (res && res.error) || new Error('video_rpc_failed');
+            if (!Array.isArray(res.data)) throw new Error('video_rpc_bad_payload');
+            const now = Date.now();
+            const rows = [];
+            res.data.forEach((rawRow) => {
+              const row = sanitizeVideoRow(rawRow, now);
+              if (row) rows.push(row);
+            });
+            // A non-empty response where nothing validates is a hard failure, not
+            // an empty catalog: never let bad data erase a known-good cache.
+            if (res.data.length > 0 && rows.length === 0) throw new Error('video_rpc_invalid_rows');
+
+            // Network is authoritative: it replaces cached rows, including the
+            // authoritative-empty case, which must clear both view and cache.
+            videoCatalog = rows;
+            videoCatalogSource = 'network';
+            videoCatalogStatus = rows.length ? 'ready' : 'empty';
+            videoCatalogSavedAt = null;
+            videoCatalogError = '';
+            videoCatalogSettledAt = now;
+            if (seq !== videoCatalogSeq) return videoCatalogSummary();
+            writeVideoCache(rows);
+            videoCatalogPromise = null;
+            refreshVideosView();
+            return videoCatalogSummary();
+          })
+          .catch(() => {
+            if (seq !== videoCatalogSeq) return videoCatalogSummary();
+            // Network/API failure. Keep any validated cached rows visible and
+            // label them as last-known-good; never invent rows.
+            videoCatalogStatus = 'offline';
+            videoCatalogSource = videoCatalog.length ? 'cache' : 'none';
+            videoCatalogError = 'COULD NOT REACH THE PUBLISHED CATALOG';
+            videoCatalogSettledAt = Date.now();
+            videoCatalogPromise = null;
+            refreshVideosView();
+            return videoCatalogSummary();
+          });
+      }
+
+      function videosLoad(force) {
+        if (videoCatalogPromise && !force) return videoCatalogPromise;
+        const seq = ++videoCatalogSeq;
+        videoCatalogError = '';
+        // Show validated last-known-good rows (if any) while the request runs.
+        const cached = readVideoCache();
+        if (cached) {
+          videoCatalog = cached.rows;
+          videoCatalogSavedAt = cached.savedAt;
+          videoCatalogSource = 'cache';
+        }
+        videoCatalogStatus = 'loading';
+        refreshVideosView();
+
+        const client = activeSupabaseClient();
+        if (!client) {
+          // Supabase has not loaded yet; wait for the existing readiness hook.
+          const ready = window.__kiroshiSupabaseReady || Promise.resolve(null);
+          videoCatalogPromise = Promise.resolve(ready)
+            .then((resolved) => {
+              if (seq !== videoCatalogSeq) return videoCatalogSummary();
+              const late = resolved || activeSupabaseClient();
+              if (!late) throw new Error('video_client_unavailable');
+              return videosRequest(late, seq);
+            })
+            .catch(() => {
+              if (seq !== videoCatalogSeq) return videoCatalogSummary();
+              videoCatalogStatus = 'offline';
+              videoCatalogSource = videoCatalog.length ? 'cache' : 'none';
+              videoCatalogError = 'COULD NOT REACH THE PUBLISHED CATALOG';
+              videoCatalogSettledAt = Date.now();
+              videoCatalogPromise = null;
+              refreshVideosView();
+              return videoCatalogSummary();
+            });
+          return videoCatalogPromise;
+        }
+        videoCatalogPromise = videosRequest(client, seq);
+        return videoCatalogPromise;
+      }
+
+      function videosReload() {
+        return videosLoad(true);
+      }
+
+      function videosWhenLoaded() {
+        if (videoCatalogPromise) {
+          return videoCatalogPromise.then(() => videoCatalogSummary());
+        }
+        // If the Videos view is open, resolve after its lazy load settles. An
+        // unopened view never triggers a fetch from this helper.
+        if (state.activeView === 'videos' && videoCatalogStatus === 'idle') {
+          return videosLoad().then(() => videoCatalogSummary());
+        }
+        return Promise.resolve(videoCatalogSummary());
+      }
+
+      // ---------- official YouTube IFrame API ----------
+      function videosIsPlayableOrigin() {
+        return location.protocol === 'https:' || location.protocol === 'http:';
+      }
+
+      function videosFileProtocolMessage() {
+        return [
+          'PLAYER BLOCKED ON FILE://',
+          'SERVE THIS PAGE OVER HTTP INSTEAD:',
+          'python3 -m http.server 8000',
+          'http://localhost:8000/kiroshi_minimalist_web_dashboard.html'
+        ].join('\n');
+      }
+
+      function loadYouTubeApi() {
+        if (ytApiPromise) return ytApiPromise;
+        ytApiPromise = new Promise((resolve, reject) => {
+          if (window.YT && typeof window.YT.Player === 'function') {
+            resolve(window.YT);
+            return;
+          }
+          let settled = false;
+          const previous = window.onYouTubeIframeAPIReady;
+          const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            if (ok) resolve(window.YT);
+            else reject(new Error('youtube_api_missing'));
+          };
+          window.onYouTubeIframeAPIReady = function () {
+            try { if (typeof previous === 'function') previous(); } catch (e) {}
+            if (window.YT && typeof window.YT.Player === 'function') finish(true);
+            else finish(false);
+          };
+          const script = document.createElement('script');
+          script.src = 'https://www.youtube.com/iframe_api';
+          script.async = true;
+          script.onerror = () => finish(false);
+          document.head.appendChild(script);
+          // Defensive poll: some browsers/blockers fire neither the callback
+          // nor onerror when a script tag is injected. Never hang the panel.
+          let attempts = 0;
+          const poll = setInterval(() => {
+            if (settled) { clearInterval(poll); return; }
+            if (window.YT && typeof window.YT.Player === 'function') {
+              clearInterval(poll);
+              finish(true);
+              return;
+            }
+            attempts += 1;
+            if (attempts >= 100) {
+              clearInterval(poll);
+              finish(false);
+            }
+          }, 100);
+        }).catch((err) => {
+          // Allow a later retry instead of caching a permanent failure.
+          ytApiPromise = null;
+          throw err;
+        });
+        return ytApiPromise;
+      }
+
+      function hideYtFallback() {
+        const el = document.getElementById('yt-player-fallback');
+        if (!el) return;
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+        el.textContent = '';
+      }
+
+      function showYtFallback(message, watchUrl) {
+        const el = document.getElementById('yt-player-fallback');
+        if (!el) return;
+        el.textContent = '';
+        String(message).split('\n').forEach((line, index) => {
+          const span = document.createElement('span');
+          span.textContent = line;
+          if (index === 0) span.className = 'text-signal';
+          el.appendChild(span);
+        });
+        if (watchUrl) {
+          const link = document.createElement('a');
+          link.href = watchUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.className = 'underline hover:text-signal';
+          link.textContent = 'OPEN ON YOUTUBE ↗';
+          el.appendChild(link);
+        }
+        el.classList.remove('hidden');
+        el.classList.add('flex');
+      }
+
+      function destroyYtPlayer() {
+        if (ytPlayer && typeof ytPlayer.destroy === 'function') {
+          try { ytPlayer.destroy(); } catch (e) {}
+        }
+        ytPlayer = null;
+        ytPlayerVideoId = null;
+        const mount = document.getElementById('yt-player-mount');
+        if (mount) mount.textContent = '';
+      }
+
+      function ensureYouTubePlayer(video) {
+        const mount = document.getElementById('yt-player-mount');
+        if (!mount) return;
+
+        if (!video) {
+          ytPlayerSeq++;
+          ytRequestedVideoId = null;
+          destroyYtPlayer();
+          // No selection: still never inject the file:// broken player.
+          showYtFallback(
+            videosIsPlayableOrigin() ? 'NO PUBLISHED VIDEO SELECTED' : videosFileProtocolMessage(),
+            null
+          );
+          return;
+        }
+        if (!videosIsPlayableOrigin()) {
+          // file:// has no usable HTTP origin/referrer: never inject an iframe.
+          ytPlayerSeq++;
+          ytRequestedVideoId = null;
+          destroyYtPlayer();
+          showYtFallback(
+            videosFileProtocolMessage(),
+            'https://www.youtube.com/watch?v=' + encodeURIComponent(video.youtubeId)
+          );
+          return;
+        }
+        if (ytRequestedVideoId === video.id && ytPlayer && ytPlayerVideoId === video.youtubeId) {
+          return;
+        }
+        if (ytFailedVideoId === video.id) return;
+
+        const seq = ++ytPlayerSeq;
+        ytRequestedVideoId = video.id;
+        if (!ytPlayer || ytPlayerVideoId !== video.youtubeId) {
+          showYtFallback('LOADING OFFICIAL PLAYER…', null);
+        }
+
+        loadYouTubeApi().then((YT) => {
+          // Stale API resolution, stale selection or a filter change all abort.
+          if (seq !== ytPlayerSeq) return;
+          if (!activeVideoId || activeVideoId !== video.id) return;
+          if (!YT || typeof YT.Player !== 'function') throw new Error('youtube_api_missing');
+
+          // Switching clips on an existing player: cue (never autoplay).
+          if (ytPlayer && ytPlayerVideoId !== video.youtubeId && typeof ytPlayer.cueVideoById === 'function') {
+            try {
+              ytPlayer.cueVideoById({ videoId: video.youtubeId, startSeconds: 0 });
+              ytPlayerVideoId = video.youtubeId;
+              return;
+            } catch (e) {}
+          }
+          if (ytPlayer && ytPlayerVideoId === video.youtubeId) return;
+
+          destroyYtPlayer();
+          mount.textContent = '';
+          const host = document.createElement('div');
+          host.className = 'w-full h-full';
+          mount.appendChild(host);
+
+          const watchUrl = 'https://www.youtube.com/watch?v=' + encodeURIComponent(video.youtubeId);
+          ytPlayerVideoId = video.youtubeId;
+          ytPlayer = new YT.Player(host, {
+            width: '100%',
+            height: '100%',
+            host: 'https://www.youtube-nocookie.com',
+            videoId: video.youtubeId,
+            playerVars: {
+              origin: location.origin,
+              rel: 0,
+              modestbranding: 1,
+              playsinline: 1,
+              autoplay: 0
+            },
+            events: {
+              onReady: (event) => {
+                if (seq !== ytPlayerSeq) return;
+                // Selection only CUES the clip: no autoplay, no audio surprise.
+                try {
+                  const target = event && event.target ? event.target : ytPlayer;
+                  if (target && typeof target.cueVideoById === 'function') {
+                    target.cueVideoById({ videoId: video.youtubeId, startSeconds: 0 });
+                  }
+                } catch (e) {}
+                hideYtFallback();
+              },
+              onError: () => {
+                if (seq !== ytPlayerSeq) return;
+                if (!activeVideoId || activeVideoId !== video.id) return;
+                ytRequestedVideoId = null;
+                ytFailedVideoId = video.id;
+                showYtFallback('YOUTUBE PLAYER ERROR — THIS VIDEO MAY BLOCK EMBEDDING', watchUrl);
+              }
+            }
+          });
+        }).catch(() => {
+          if (seq !== ytPlayerSeq) return;
+          if (!activeVideoId || activeVideoId !== video.id) return;
+          ytRequestedVideoId = null;
+          ytFailedVideoId = video.id;
+          showYtFallback(
+            'YOUTUBE PLAYER UNAVAILABLE — USE THE WATCH LINK BELOW',
+            'https://www.youtube.com/watch?v=' + encodeURIComponent(video.youtubeId)
+          );
+        });
+      }
+
+      function videoSeekTo(seconds, videoId) {
+        const value = Number(seconds);
+        if (!Number.isFinite(value) || value < 0) return;
+        // Selection/seek race guard: only seek the video that is still selected
+        // and still cued in the player.
+        if (videoId && activeVideoId !== videoId) return;
+        if (!ytPlayer || typeof ytPlayer.seekTo !== 'function') return;
+        try { ytPlayer.seekTo(value, true); } catch (e) { return; }
+        // A timestamp click is an explicit user gesture, so playback may start.
+        try {
+          if (typeof ytPlayer.getPlayerState === 'function' && ytPlayer.getPlayerState() !== 1) {
+            if (typeof ytPlayer.playVideo === 'function') ytPlayer.playVideo();
+          }
+        } catch (e) {}
+      }
+
+      function videoFilteredCatalog() {
+        if (videoFilterHsk === 'ALL') return videoCatalog.slice();
+        return videoCatalog.filter((v) => String(v.hsk) === videoFilterHsk);
+      }
+
+      function renderVideoStatus() {
+        const statusEl = document.getElementById('video-status');
+        const retry = document.getElementById('video-retry-btn');
+        if (!statusEl) return;
+        let label = '';
+        let signal = false;
+        if (videoCatalogStatus === 'idle') {
+          label = 'NOT LOADED';
+        } else if (videoCatalogStatus === 'loading') {
+          label = videoCatalog.length
+            ? 'REFRESHING PUBLISHED CATALOG… // SHOWING CACHED ' + videoCatalog.length
+            : 'LOADING PUBLISHED CATALOG…';
+        } else if (videoCatalogStatus === 'ready') {
+          label = 'PUBLISHED CATALOG // ' + videoCatalog.length + ' CLIPS';
+        } else if (videoCatalogStatus === 'empty') {
+          label = 'CATALOG EMPTY // NO PUBLISHED VIDEOS';
+          signal = true;
+        } else if (videoCatalogStatus === 'offline') {
+          if (videoCatalog.length) {
+            const stamp = videoCatalogSavedAt ? ' // CACHED ' + videoCatalogSavedAt.slice(0, 10) : '';
+            label = 'OFFLINE // LAST-KNOWN CATALOG' + stamp;
+          } else {
+            label = 'OFFLINE // CATALOG UNAVAILABLE';
+          }
+          signal = true;
+        } else {
+          label = 'CATALOG UNAVAILABLE';
+          signal = true;
+        }
+        statusEl.textContent = label;
+        statusEl.classList.toggle('text-signal', signal);
+        statusEl.classList.toggle('border-signal', signal);
+        if (retry) {
+          const showRetry = videoCatalogStatus === 'offline' || videoCatalogStatus === 'empty';
+          retry.classList.toggle('hidden', !showRetry);
+          retry.textContent = videoCatalogStatus === 'offline' ? 'RETRY CATALOG' : 'RELOAD CATALOG';
+        }
+      }
+
+      function renderVideoList(filtered) {
+        const list = document.getElementById('video-list');
+        if (!list) return;
+        list.textContent = '';
+        if (!filtered.length) {
+          const empty = document.createElement('div');
+          empty.className = 'font-label text-label-sm uppercase opacity-65 border border-ink px-sm py-md leading-relaxed';
+          if (videoCatalogStatus === 'idle' || videoCatalogStatus === 'loading') {
+            empty.textContent = 'LOADING…';
+          } else if (videoCatalogStatus === 'offline' && videoCatalog.length === 0) {
+            empty.textContent = 'CATALOG UNAVAILABLE — RETRY WHEN ONLINE.';
+          } else if (videoCatalogStatus === 'empty' || videoCatalog.length === 0) {
+            empty.textContent = 'NO PUBLISHED VIDEOS IN THE CATALOG.';
+          } else if (videoCatalogStatus === 'offline') {
+            empty.textContent = 'NO CACHED VIDEOS AT HSK ' + videoFilterHsk + '.';
+          } else {
+            empty.textContent = 'NO PUBLISHED VIDEOS AT HSK ' + videoFilterHsk + '.';
+          }
+          list.appendChild(empty);
+          return;
+        }
+        filtered.forEach((v) => {
+          const isActive = v.id === activeVideoId;
+          const isWatched = state.watchedVideoIds.includes(v.id);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full text-left p-md border transition-colors duration-snap cursor-pointer flex flex-col gap-xs ' +
+            (isActive ? 'bg-ink text-paper border-ink' : 'bg-paper text-ink border-ink hover:bg-ink hover:text-paper');
+          const top = document.createElement('div');
+          top.className = 'flex items-center justify-between font-label text-label-sm uppercase opacity-80 gap-xs';
+          const meta = document.createElement('span');
+          meta.textContent = 'HSK-0' + v.hsk + ' // ' + videoDurationLabel(v.durationSeconds);
+          const badge = document.createElement('span');
+          badge.textContent = isWatched ? 'WATCHED ✓' : 'NEW';
+          top.appendChild(meta);
+          top.appendChild(badge);
+          const title = document.createElement('span');
+          title.className = 'font-headline text-title-md';
+          title.textContent = v.title;
+          btn.appendChild(top);
+          btn.appendChild(title);
+          btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+          btn.addEventListener('click', () => {
+            activeVideoId = v.id;
+            ytFailedVideoId = null;
+            renderVideosView();
+          });
+          list.appendChild(btn);
+        });
+      }
+
+      function renderVideoMeta() {
+        const vid = activeVideoId ? videoCatalog.find((v) => v.id === activeVideoId) || null : null;
+        const metaHsk = document.getElementById('video-meta-hsk');
+        const metaTitle = document.getElementById('video-meta-title');
+        const watched = document.getElementById('btn-mark-watched');
+        const external = document.getElementById('video-external-link');
+        if (!vid) {
+          if (metaHsk) metaHsk.textContent = 'NOT SELECTED';
+          if (metaTitle) metaTitle.textContent = 'SELECT A PUBLISHED VIDEO';
+          if (watched) {
+            watched.disabled = true;
+            watched.textContent = 'MARK WATCHED';
+          }
+          if (external) {
+            external.classList.add('hidden');
+            external.setAttribute('href', '#');
+          }
+          return;
+        }
+        if (metaHsk) metaHsk.textContent = 'HSK-0' + vid.hsk + ' // ' + videoDurationLabel(vid.durationSeconds);
+        if (metaTitle) metaTitle.textContent = vid.title;
+        if (watched) {
+          watched.disabled = false;
+          watched.textContent = state.watchedVideoIds.includes(vid.id) ? 'WATCHED ✓' : 'MARK WATCHED';
+        }
+        if (external) {
+          external.setAttribute('href', 'https://www.youtube.com/watch?v=' + encodeURIComponent(vid.youtubeId));
+          external.classList.remove('hidden');
+        }
+      }
+
+      function videoInspectableToken(tok) {
+        const hsk = (typeof tok.hsk === 'number' && tok.hsk >= 1 && tok.hsk <= 6) ? tok.hsk : null;
+        return { hanzi: tok.hanzi, pinyin: tok.pinyin || '', hsk: hsk, meaning: tok.meaning || '' };
+      }
+
+      function renderVideoTranscript(vid) {
+        const box = document.getElementById('video-transcript-lines');
+        if (!box) return;
+        box.textContent = '';
+        if (!vid) {
+          const hint = document.createElement('div');
+          hint.className = 'font-label text-label-sm uppercase opacity-65 px-sm py-md leading-relaxed';
+          hint.textContent = 'SELECT A PUBLISHED VIDEO TO READ ITS TIMED TRANSCRIPT.';
+          box.appendChild(hint);
+          return;
+        }
+        vid.transcript.forEach((line, index) => {
+          // A div (not a button) so the timestamp/audio/word buttons can nest
+          // legitimately. Row click or Enter/Space speaks the Chinese line.
+          const row = document.createElement('div');
+          row.className = 'w-full text-left py-md px-sm hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer flex flex-col sm:flex-row sm:items-center gap-md group';
+          row.setAttribute('role', 'button');
+          row.setAttribute('tabindex', '0');
+          row.setAttribute('aria-label', 'Play line ' + (index + 1) + ' in Chinese');
+          row.addEventListener('click', () => speakZh(line.zh));
+          row.addEventListener('keydown', (ev) => {
+            // Nested controls handle their own keys; only the row itself speaks.
+            if (ev.target !== row) return;
+            if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
+              ev.preventDefault();
+              speakZh(line.zh);
+            }
+          });
+
+          const stamp = document.createElement('button');
+          stamp.type = 'button';
+          stamp.className = 'font-label text-label-sm uppercase shrink-0 px-sm py-xs border border-ink group-hover:border-paper tabular-nums cursor-pointer hover:bg-signal hover:border-signal';
+          stamp.textContent = videoTimestamp(line.start_seconds);
+          stamp.setAttribute('aria-label', 'Seek to ' + stamp.textContent);
+          // Seek only: a timestamp click never triggers speech.
+          stamp.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            videoSeekTo(line.start_seconds, vid.id);
+          });
+
+          const body = document.createElement('div');
+          body.className = 'flex-1 flex flex-col gap-xs';
+
+          const words = document.createElement('div');
+          words.className = 'flex flex-wrap items-center gap-x-xs gap-y-sm';
+          words.setAttribute('data-transcript-words', '');
+          tokenizeTranscript(line.zh).forEach((tok) => {
+            if (!VIDEO_HAN_RE.test(tok.hanzi)) {
+              // Punctuation / digits are not inspectable, so they stay a span.
+              const punct = document.createElement('span');
+              punct.className = 'hanzi-font text-title-md';
+              punct.textContent = tok.hanzi;
+              words.appendChild(punct);
+              return;
+            }
+            // Every Han token is inspectable, even with no local pinyin.
+            const wordBtn = document.createElement('button');
+            wordBtn.type = 'button';
+            wordBtn.className = 'hanzi-font text-title-md px-xs border border-transparent hover:border-signal cursor-pointer';
+            wordBtn.textContent = tok.hanzi;
+            wordBtn.setAttribute('aria-label', 'Inspect ' + tok.hanzi);
+            wordBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              openWordDrawer(videoInspectableToken(tok), { source: 'video' });
+            });
+            words.appendChild(wordBtn);
+          });
+
+          const pinyin = document.createElement('span');
+          pinyin.className = 'font-label text-label-sm opacity-75';
+          pinyin.textContent = line.pinyin || '—';
+
+          const en = document.createElement('span');
+          en.className = 'font-body text-body-md opacity-80';
+          en.textContent = line.en || '';
+
+          body.appendChild(words);
+          body.appendChild(pinyin);
+          body.appendChild(en);
+
+          const audio = document.createElement('button');
+          audio.type = 'button';
+          audio.className = 'shrink-0 w-9 h-9 border border-ink group-hover:border-paper flex items-center justify-center hover:bg-signal hover:text-paper hover:border-signal transition-colors duration-snap cursor-pointer';
+          audio.setAttribute('aria-label', 'Speak line ' + (index + 1) + ' in Mandarin');
+          const icon = document.createElement('span');
+          icon.className = 'material-symbols-outlined text-[18px]';
+          icon.setAttribute('aria-hidden', 'true');
+          icon.textContent = 'volume_up';
+          audio.appendChild(icon);
+          audio.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            speakZh(line.zh);
+          });
+
+          row.appendChild(stamp);
+          row.appendChild(body);
+          row.appendChild(audio);
+          box.appendChild(row);
+        });
+      }
+
+      // Catalog updates only repaint when the Videos view is actually open, so a
+      // late network response never injects the player into a hidden panel.
+      function refreshVideosView() {
+        if (state.activeView === 'videos') renderVideosView();
+      }
+
       function renderVideosView() {
         document.querySelectorAll('.video-filter-btn').forEach(btn => {
           const active = btn.getAttribute('data-vhsk') === videoFilterHsk;
@@ -2051,91 +2916,51 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           btn.classList.toggle('text-ink', !active);
         });
 
-        const filtered = VIDEOS.filter(v => {
-          if (videoFilterHsk === 'ALL') return true;
-          return String(v.hsk) === videoFilterHsk;
-        });
+        const filtered = videoFilteredCatalog();
 
-        if (filtered.length === 0) {
-          document.getElementById('video-list').innerHTML = '';
-          return;
+        // A selection survives only while it is still in the catalog and still
+        // matches the active filter; otherwise it is cleared (never faked).
+        if (activeVideoId) {
+          const current = videoCatalog.find((v) => v.id === activeVideoId);
+          if (!current) activeVideoId = null;
+          else if (videoFilterHsk !== 'ALL' && String(current.hsk) !== videoFilterHsk) activeVideoId = null;
         }
 
-        if (!filtered.some(v => v.id === activeVideoId)) {
-          activeVideoId = filtered[0].id;
-        }
+        renderVideoStatus();
+        renderVideoList(filtered);
 
-        const list = document.getElementById('video-list');
-        list.innerHTML = '';
-        filtered.forEach(v => {
-          const isActive = v.id === activeVideoId;
-          const isWatched = state.watchedVideoIds.includes(v.id);
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = `w-full text-left p-md border transition-colors duration-snap cursor-pointer flex flex-col gap-xs ${isActive ? 'bg-ink text-paper border-ink' : 'bg-paper text-ink border-ink hover:bg-ink hover:text-paper'}`;
-          btn.innerHTML = `
-            <div class="flex items-center justify-between font-label text-label-sm uppercase opacity-80">
-              <span>HSK-0${esc(v.hsk)} // ${esc(v.duration)}</span>
-              <span>${isWatched ? 'WATCHED ✓' : 'NEW'}</span>
-            </div>
-            <span class="font-headline text-title-md">${esc(v.title)}</span>
-          `;
-          btn.addEventListener('click', () => {
-            activeVideoId = v.id;
-            renderVideosView();
-          });
-          list.appendChild(btn);
-        });
+        if (!activeVideoId && filtered.length > 0) activeVideoId = filtered[0].id;
 
-        const vid = VIDEOS.find(v => v.id === activeVideoId) || filtered[0] || VIDEOS[0];
-        const frame = document.getElementById('yt-player-frame');
-        const targetSrc = `https://www.youtube.com/embed/${vid.ytId}?rel=0`;
-        if (frame && frame.getAttribute('src') !== targetSrc) frame.setAttribute('src', targetSrc);
-        document.getElementById('video-meta-hsk').textContent = `HSK-0${vid.hsk} // ${vid.duration}`;
-        document.getElementById('video-meta-title').textContent = vid.title;
-        document.getElementById('btn-mark-watched').textContent = state.watchedVideoIds.includes(vid.id) ? 'WATCHED ✓' : 'MARK WATCHED';
+        renderVideoMeta();
+        const vid = activeVideoId ? videoCatalog.find((v) => v.id === activeVideoId) || null : null;
+        renderVideoTranscript(vid);
+        ensureYouTubePlayer(vid);
 
-        const tBox = document.getElementById('video-transcript-lines');
-        tBox.innerHTML = '';
-        vid.transcript.forEach(line => {
-          const row = document.createElement('button');
-          row.type = 'button';
-          row.className = 'w-full text-left py-md px-sm hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer flex flex-col sm:flex-row sm:items-center gap-md group';
-          row.innerHTML = `
-            <span class="font-label text-label-sm uppercase shrink-0 px-sm py-xs border border-ink group-hover:border-paper tabular-nums">${esc(line.time)}</span>
-            <div class="flex-1 flex flex-col gap-xs">
-              <div class="flex flex-wrap items-center gap-x-xs gap-y-sm" data-transcript-words></div>
-              <span class="font-label text-label-sm opacity-75">${esc(line.pinyin)}</span>
-              <span class="font-body text-body-md opacity-80">${esc(line.en)}</span>
-            </div>
-            <button type="button" data-line-audio="${esc(line.zh)}" aria-label="Play transcript line" class="shrink-0 w-9 h-9 border border-ink group-hover:border-paper flex items-center justify-center hover:bg-signal hover:text-paper hover:border-signal transition-colors duration-snap cursor-pointer">
-              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">volume_up</span>
-            </button>
-          `;
-          const wordBox = row.querySelector('[data-transcript-words]');
-          const tokens = Array.isArray(line.tokens) && line.tokens.length ? line.tokens : tokenizeTranscript(line.zh);
-          tokens.forEach(tok => {
-            if (!tok.pinyin) {
-              const punct = document.createElement('span');
-              punct.className = 'hanzi-font text-title-md';
-              punct.textContent = tok.hanzi;
-              wordBox.appendChild(punct);
-              return;
-            }
-            const wordBtn = document.createElement('button');
-            wordBtn.type = 'button';
-            wordBtn.className = 'hanzi-font text-title-md px-xs border border-transparent hover:border-signal cursor-pointer';
-            wordBtn.textContent = tok.hanzi;
-            wordBtn.setAttribute('aria-label', `Inspect ${tok.hanzi}`);
-            wordBtn.addEventListener('click', (ev) => { ev.stopPropagation(); openWordDrawer(tok); });
-            wordBox.appendChild(wordBtn);
-          });
-          const lineAudio = row.querySelector('[data-line-audio]');
-          lineAudio.addEventListener('click', (ev) => { ev.stopPropagation(); speakZh(line.zh); });
-          row.addEventListener('click', () => speakZh(line.zh));
-          tBox.appendChild(row);
-        });
+        // Lazy fetch: only runs while the Videos view is rendered.
+        if (videoCatalogStatus === 'idle' && !videoCatalogPromise) videosLoad();
       }
+
+      // Debug/verification surface: summaries only, never full transcripts.
+      window.__kiroshiVideos = {
+        getState: () => videoCatalogSummary(),
+        catalog: () => videoCatalog.map((row) => ({
+          id: row.id,
+          youtube_id: row.youtubeId,
+          title: row.title,
+          hsk_level: row.hsk,
+          channel_name: row.channelName,
+          channel_id: row.channelId,
+          duration_seconds: row.durationSeconds,
+          published_at: row.publishedAt,
+          thumbnail_url: row.thumbnailUrl,
+          transcript_line_count: row.transcript.length,
+          transcript_source: row.transcriptSource,
+          caption_available: row.captionAvailable,
+          last_refreshed_at: row.lastRefreshedAt
+        })),
+        whenLoaded: () => videosWhenLoaded(),
+        reload: () => videosReload()
+      };
 
       // Event Delegation
       document.addEventListener('click', (e) => {
@@ -2239,6 +3064,31 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       document.getElementById('drawer-audio-btn').addEventListener('click', () => { if (drawerWord) speakZh(drawerWord.hanzi); });
       document.getElementById('drawer-save-btn').addEventListener('click', () => {
         if (!drawerWord) return;
+        if (drawerSource === 'video') {
+          // Video tokens may only save curated (w1..w24) or deterministic
+          // CC-CEDICT ids. Unmatched/unknown video tokens never become
+          // custom_ words, because a fabricated entry would not resolve later.
+          const saveId = videoDrawerSaveId();
+          let match = saveId
+            ? (DICTIONARY.find(w => w.id === saveId) ||
+               remoteWordsById.get(saveId) || savedRemoteDefs[saveId] ||
+               (isRemoteWordId(saveId) ? drawerWord : null))
+            : null;
+          if (match && isRemoteWordId(match.id)) lruSet(remoteWordsById, match.id, match, REMOTE_WORD_LIMIT);
+          if (!match) {
+            drawerSetVideoSaveButton();
+            return;
+          }
+          if (!state.savedIds.includes(match.id)) {
+            ensureDictionaryEntry(match.id);
+            state.savedIds.push(match.id);
+            if (isRemoteWordId(match.id)) cacheSavedRemoteWord(match);
+            touchStreak();
+            saveState();
+          }
+          drawerSetSaveButton('SAVED IN DECK ✓', true);
+          return;
+        }
         let match = DICTIONARY.find(w => w.hanzi === drawerWord.hanzi);
         if (!match) {
           const exampleText = drawerWord.hanzi.length > 1 ? '这是一个' + drawerWord.hanzi + '。' : drawerWord.hanzi;
@@ -2262,8 +3112,21 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         document.getElementById('drawer-save-btn').textContent = 'SAVED IN DECK ✓';
       });
 
-      document.querySelectorAll('.video-filter-btn').forEach(btn => btn.addEventListener('click', () => { videoFilterHsk = btn.getAttribute('data-vhsk'); renderVideosView(); }));
-      document.getElementById('btn-mark-watched').addEventListener('click', () => { const idx = state.watchedVideoIds.indexOf(activeVideoId); if (idx === -1) { state.watchedVideoIds.push(activeVideoId); touchStreak(); } else state.watchedVideoIds.splice(idx, 1); saveState(); renderVideosView(); });
+      document.querySelectorAll('.video-filter-btn').forEach(btn => btn.addEventListener('click', () => {
+        videoFilterHsk = btn.getAttribute('data-vhsk');
+        renderVideosView();
+      }));
+      const btnMarkWatched = document.getElementById('btn-mark-watched');
+      if (btnMarkWatched) btnMarkWatched.addEventListener('click', () => {
+        if (!activeVideoId) return;
+        const idx = state.watchedVideoIds.indexOf(activeVideoId);
+        if (idx === -1) { state.watchedVideoIds.push(activeVideoId); touchStreak(); }
+        else state.watchedVideoIds.splice(idx, 1);
+        saveState();
+        renderVideosView();
+      });
+      const videoRetryBtn = document.getElementById('video-retry-btn');
+      if (videoRetryBtn) videoRetryBtn.addEventListener('click', () => videosReload());
 
       // ============================================================
       // SUPABASE AUTH + CLOUD SYNC LAYER

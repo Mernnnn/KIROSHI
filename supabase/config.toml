@@ -1,0 +1,8 @@
+# KIROSHI — Supabase CLI configuration (Phase 3 scope).
+#
+# The video-ingest function authenticates with its own KIROSHI_INGEST_KEY bearer
+# token, so the gateway JWT check is disabled for this function only. All other
+# functions keep the Supabase default of requiring a JWT.
+
+[functions.video-ingest]
+verify_jwt = false
