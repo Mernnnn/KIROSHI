@@ -2097,6 +2097,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
       const VIDEO_HAN_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
       const VIDEO_MAX_LINES = 2000;
+      // Infinite feed: page size, bounded exclusion payload, terminal copy.
+      const VIDEO_FEED_PAGE = 6;
+      const VIDEO_FEED_EXCLUDE_MAX = 500;
+      const VIDEO_FEED_EMPTY_LABEL = 'NO MORE RECOMMENDATIONS FOUND RIGHT NOW. CHECK BACK LATER.';
 
       // Catalog state. `videoCatalogStatus` distinguishes every honest state:
       //   idle | loading | ready | empty | offline
@@ -2111,6 +2115,27 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       let videoCatalogSeq = 0;
       let videoCatalogSettledAt = 0;
       let videoCatalogPromise = null;
+
+      // Infinite-feed bookkeeping (session only, never persisted).
+      // `videoFeedSeenIds` is every yt_ id the feed has ever surfaced, in
+      // insertion order: it is both the server-side exclusion list (bounded to
+      // the last 500 ids on the wire) and the client-side duplicate guard.
+      let videoFeedSeenIds = [];
+      // True while a get_feed_videos round is in flight (button shows LOADING…).
+      let videoFeedLoading = false;
+      // Terminal state after a full broadening ladder returned zero new rows.
+      // Reset on HSK filter change and on every catalog (re)load.
+      let videoFeedExhausted = false;
+      // Monotonic guard: bumped whenever the filter changes or the catalog
+      // reloads, so an in-flight feed round can never append stale rows.
+      let videoFeedSeq = 0;
+
+      // Restarts the feed state machine. Any in-flight round becomes stale.
+      function videoFeedReset() {
+        videoFeedSeq += 1;
+        videoFeedLoading = false;
+        videoFeedExhausted = false;
+      }
 
       // YouTube IFrame API state.
       let ytApiPromise = null;
@@ -2372,6 +2397,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             videoCatalogSource = 'network';
             videoCatalogStatus = rows.length ? 'ready' : 'empty';
             videoListVisible = 6;
+            // A fresh catalog restarts the feed: every row becomes seen and the
+            // terminal empty state is cleared so LOAD MORE can try again.
+            videoFeedSeenIds = rows.map((r) => r.id);
+            videoFeedReset();
             videoCatalogSavedAt = null;
             videoCatalogError = '';
             videoCatalogSettledAt = now;
@@ -2440,6 +2469,136 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       function videosReload() {
         return videosLoad(true);
+      }
+
+      // ---------- infinite recommendation feed ----------
+      // LOAD MORE first reveals the next local page (unchanged behaviour); only
+      // when the local pool is exhausted does it ask the server for genuinely
+      // new rows via get_feed_videos. Duplicates are impossible on the wire (the
+      // RPC excludes seen ids) and again on the client (the SAME exclusion list
+      // is re-checked before append). Rows flow through the catalog sanitizer,
+      // so transcript/subtitles/selection behaviour is identical to catalog
+      // rows.
+      function videoFeedHskParam(hsk) {
+        if (hsk === 'ALL') return null;
+        const n = Number(hsk);
+        return (n >= 1 && n <= 6) ? n : null;
+      }
+
+      // Bounded payload: only the most recent exclusions are sent. Older ids
+      // stay in the in-memory seen list and are still deduped client-side.
+      function videoFeedExclusions() {
+        return videoFeedSeenIds.slice(-VIDEO_FEED_EXCLUDE_MAX);
+      }
+
+      // One RPC round. Resolves to an array of sanitized rows; null means the
+      // round could not be completed (network/API/shape failure) or a newer
+      // feed/filter owns the view.
+      function videoFeedFetchPage(client, hsk, seq) {
+        const params = {
+          p_hsk: videoFeedHskParam(hsk),
+          p_limit: VIDEO_FEED_PAGE,
+          p_exclude_ids: videoFeedExclusions()
+        };
+        return Promise.resolve()
+          .then(() => client.rpc('get_feed_videos', params))
+          .then((res) => {
+            if (seq !== videoFeedSeq) return null;
+            if (!res || res.error) return null;
+            if (!Array.isArray(res.data)) return null;
+            const now = Date.now();
+            const rows = [];
+            res.data.forEach((rawRow) => {
+              const row = sanitizeVideoRow(rawRow, now);
+              if (row) rows.push(row);
+            });
+            return rows;
+          })
+          .catch(() => null);
+      }
+
+      // Appends only rows whose id is still unknown. Returns how many landed.
+      function videoFeedAppendRows(rows, seq) {
+        if (seq !== videoFeedSeq) return 0;
+        if (!Array.isArray(rows) || rows.length === 0) return 0;
+        const known = new Set(videoFeedSeenIds);
+        const fresh = [];
+        rows.forEach((row) => {
+          if (known.has(row.id)) return;
+          known.add(row.id);
+          fresh.push(row);
+        });
+        if (fresh.length === 0) return 0;
+        fresh.forEach((row) => {
+          videoFeedSeenIds.push(row.id);
+          videoCatalog.push(row);
+        });
+        return fresh.length;
+      }
+
+      // Broadening ladder. Round 1 retries the active level once (the server
+      // may have raced a concurrent publish), round 2 widens to adjacent levels
+      // (1..6, skipped for ALL which already spans everything), round 3 asks for
+      // every level. Each later round only runs while the earlier ones returned
+      // no new rows.
+      function videoFeedAttemptLevels(hsk) {
+        if (hsk === 'ALL') {
+          // Rounds 1 and 3 collapse into the same request; the second attempt
+          // still guards against a server-side race.
+          return ['ALL', 'ALL'];
+        }
+        const n = Number(hsk);
+        const attempts = [hsk, hsk];
+        if (n >= 1 && n <= 6) {
+          if (n - 1 >= 1) attempts.push(String(n - 1));
+          if (n + 1 <= 6) attempts.push(String(n + 1));
+        }
+        attempts.push('ALL');
+        return attempts;
+      }
+
+      // Walks the ladder. Resolves to the number of appended rows.
+      function videoFeedLoadMore() {
+        const client = activeSupabaseClient();
+        if (!client) return Promise.resolve(0);
+        const seq = videoFeedSeq;
+        const filter = videoFilterHsk;
+        const attempts = videoFeedAttemptLevels(filter);
+        let index = 0;
+        let appended = 0;
+        let errored = false;
+        videoFeedLoading = true;
+
+        const step = () => {
+          if (seq !== videoFeedSeq || filter !== videoFilterHsk) return Promise.resolve(0);
+          if (index >= attempts.length) return Promise.resolve(0);
+          const level = attempts[index++];
+          return videoFeedFetchPage(client, level, seq).then((rows) => {
+            if (seq !== videoFeedSeq || filter !== videoFilterHsk) return 0;
+            // A failed round ends the ladder silently: no terminal empty state,
+            // and the button simply returns to normal for another try.
+            if (rows === null) { errored = true; return 0; }
+            const count = videoFeedAppendRows(rows, seq);
+            appended += count;
+            if (count > 0) return 0;
+            return step();
+          });
+        };
+
+        return step().then(() => {
+          if (seq !== videoFeedSeq || filter !== videoFilterHsk) return 0;
+          videoFeedLoading = false;
+          if (appended > 0) {
+            // Reveal the freshly appended page; a large-enough visible count is
+            // harmless because the slice is capped by the filtered length.
+            videoListVisible += VIDEO_FEED_PAGE;
+          } else if (!errored) {
+            // Every round came back empty or fully duplicated.
+            videoFeedExhausted = true;
+          }
+          refreshVideosView();
+          return appended;
+        });
       }
 
       function videosWhenLoaded() {
@@ -2823,7 +2982,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           });
           list.appendChild(btn);
         });
-        if (filtered.length > 6) {
+        // The feed can always try the server while the catalog is authoritative
+        // and not yet exhausted, so a fully-revealed short list still offers
+        // LOAD MORE (it fetches instead of slicing).
+        const canFeed = videoCatalogStatus === 'ready' && !videoFeedExhausted;
+        if (filtered.length > 6 || canFeed || videoFeedExhausted) {
           const footer = document.createElement('div');
           footer.id = 'video-list-footer';
           footer.className = 'flex flex-col items-start gap-xs';
@@ -2831,29 +2994,62 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           caption.className = 'font-label text-label-sm uppercase opacity-65';
           caption.textContent = 'SHOWING ' + visible.length + ' OF ' + filtered.length;
           footer.appendChild(caption);
-          if (filtered.length > visible.length) {
+          if (canFeed) {
             const more = document.createElement('button');
             more.type = 'button';
             more.id = 'btn-load-more-videos';
             more.setAttribute('aria-controls', 'video-list');
-            more.className = 'px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer hover:bg-ink hover:text-paper transition-colors duration-snap';
-            more.textContent = 'LOAD MORE (' + Math.min(6, filtered.length - visible.length) + ' MORE)';
+            more.className = 'px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer hover:bg-ink hover:text-paper transition-colors duration-snap disabled:opacity-40 disabled:cursor-not-allowed';
+            if (videoFeedLoading) {
+              // Brief in-flight state: the button stays put but cannot re-fire.
+              more.textContent = 'LOADING…';
+              more.disabled = true;
+              more.setAttribute('aria-busy', 'true');
+            } else {
+              const localLeft = filtered.length - visible.length;
+              more.textContent = localLeft > 0
+                ? 'LOAD MORE (' + Math.min(6, localLeft) + ' MORE)'
+                : 'LOAD MORE';
+            }
             more.addEventListener('click', () => {
-              // One full page per click, never a single row.
+              if (videoFeedLoading) return;
+              // (a) Always reveal the next local page first.
               videoListVisible += 6;
+              const localExhausted = Math.min(videoListVisible, filtered.length) >= filtered.length;
+              if (!localExhausted) {
+                // Plenty of local rows left: pure reveal, no network.
+                renderVideosView();
+                videoFeedFocusAfterRender();
+                return;
+              }
+              // (b) Local pool exhausted: ask the server for genuinely new rows.
+              // The click starts the ladder synchronously (LOADING… renders
+              // before the first await resolves), then re-renders when done.
+              videoFeedLoadMore().then(() => videoFeedFocusAfterRender());
               renderVideosView();
-              // Keep keyboard focus alive across the re-render: stay on the
-              // button while it exists, otherwise land on the last new row.
-              const nextMore = document.getElementById('btn-load-more-videos');
-              if (nextMore) { nextMore.focus({ preventScroll: true }); return; }
-              const rows = list.querySelectorAll('button');
-              if (rows.length) rows[rows.length - 1].focus({ preventScroll: true });
             });
             footer.appendChild(more);
+          } else if (videoFeedExhausted) {
+            // The whole broadening ladder came back empty: say so honestly and
+            // stop offering a button that cannot do anything.
+            const done = document.createElement('span');
+            done.id = 'video-feed-exhausted';
+            done.className = 'font-label text-label-sm uppercase opacity-65 leading-relaxed';
+            done.textContent = VIDEO_FEED_EMPTY_LABEL;
+            footer.appendChild(done);
           }
           // Sibling of #video-list so list-scoped row queries stay row-only.
           list.parentNode.insertBefore(footer, list.nextSibling);
         }
+      }
+
+      // Keep keyboard focus alive across a re-render: stay on the LOAD MORE
+      // button while it exists, otherwise land on the last rendered row.
+      function videoFeedFocusAfterRender() {
+        const nextMore = document.getElementById('btn-load-more-videos');
+        if (nextMore) { nextMore.focus({ preventScroll: true }); return; }
+        const rows = document.querySelectorAll('#video-list button');
+        if (rows.length) rows[rows.length - 1].focus({ preventScroll: true });
       }
 
       function renderVideoMeta() {
@@ -3224,6 +3420,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       document.querySelectorAll('.video-filter-btn').forEach(btn => btn.addEventListener('click', () => {
         videoFilterHsk = btn.getAttribute('data-vhsk');
         videoListVisible = 6;
+        // A filter change restarts the feed (and clears any terminal state) so
+        // LOAD MORE can explore this level from a clean exclusion set.
+        videoFeedReset();
         renderVideosView();
       }));
       const btnMarkWatched = document.getElementById('btn-mark-watched');
