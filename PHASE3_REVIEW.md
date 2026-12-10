@@ -11,7 +11,7 @@ Start with the first six for content diversity. The alternates are shorter.
 |---|---|---|---|---|---|
 | 1 | Everyday life | [中国高中生VLOG：我在高中上学的一周](https://www.youtube.com/watch?v=4dnbJo8Icjs) | 阿家家家家家Lily | 8:45 | Clear daily-life speech, age-appropriate classroom vocabulary |
 | 2 | Food | [广东台山黄鳝饭，特色金沙鸡，汶村五味鹅](https://www.youtube.com/watch?v=2QwAEIEF8eA) | 阿星探店Chinese Food Tour | 15:42 | Natural restaurant/food dialogue and regional accent |
-| 3 | Animation | [《中国奇谭》第1话：小妖怪的夏天](https://www.youtube.com/watch?v=2iefR6VbE8E) | 哔哩哔哩动画 Anime Made By Bilibili | 22:33 | Dialogue density, fantasy vocabulary, official-channel provenance |
+| 3 | Animat ion | [《中国奇谭》第1话：小妖怪的夏天](https://www.youtube.com/watch?v=2iefR6VbE8E) | 哔哩哔哩动画 Anime Made By Bilibili | 22:33 | Dialogue density, fantasy vocabulary, official-channel provenance |
 | 4 | Drama | [《非凡医者》EP1](https://www.youtube.com/watch?v=2SAbRzIxrr0) | MangoTV Monsoon | 48:30 | Medical vocabulary may be advanced; check opening 10 minutes first |
 | 5 | Interview | [对话蔡康永：如何做一个温柔且清醒的人](https://www.youtube.com/watch?v=K2vBHUUqWoI) | 一刻Talks | 12:35 | Conversational turn-taking, abstract vocabulary, subtitle accuracy |
 | 6 | Review | [《大濛》1950年代的台北風景](https://www.youtube.com/watch?v=23z_58tTaZY) | 半瓶醋 | 8:30 | Traditional Chinese, historical/cultural vocabulary, spoiler tolerance |
@@ -39,6 +39,19 @@ Start with the first six for content diversity. The alternates are shorter.
 7. **Playback:** After publication, test the embedded player and external YouTube
    fallback over HTTP. Public/embeddable metadata cannot guarantee every region
    or rights holder will allow playback.
+
+## Selected for review
+
+Three candidates were selected 2026-12-10, in priority order. Levels are
+provisional until confirmed against the transcript during review. Payload
+templates live in `review/` (git-ignored); fill in the transcript, source and
+reviewer there.
+
+| Priority | Candidate | YouTube ID | Provisional level |
+|---|---|---|---|
+| 1 | 《中国奇谭》第1话：小妖怪的夏天 | `2iefR6VbE8E` | HSK 4–5 |
+| 2 | 中国高中生VLOG：我在高中上学的一周 | `4dnbJo8Icjs` | HSK 3–4 |
+| 3 | 《非凡医者》EP1 | `2SAbRzIxrr0` | HSK 5–6 |
 
 ## Discovery limitations seen in the real run
 

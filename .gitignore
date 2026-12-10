@@ -4,3 +4,7 @@ node_modules/
 !.env.example
 .DS_Store
 supabase/.temp/
+graphify-out/
+review/
+# graphify skill is installer-generated: `graphify install --platform=opencode --project`
+.opencode/skills/
