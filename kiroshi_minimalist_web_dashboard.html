@@ -2982,19 +2982,25 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           });
           list.appendChild(btn);
         });
-        // The feed can always try the server while the catalog is authoritative
-        // and not yet exhausted, so a fully-revealed short list still offers
-        // LOAD MORE (it fetches instead of slicing).
+        // Footer rules:
+        //   * local rows still unshown  -> reveal button (previous behaviour),
+        //     which falls through to the server once the reveal exhausts them;
+        //   * local pool exhausted but the catalog is authoritative -> the
+        //     button asks the server for new rows;
+        //   * broadening ladder came back empty -> honest terminal label.
+        const hasLocalMore = filtered.length > visible.length;
         const canFeed = videoCatalogStatus === 'ready' && !videoFeedExhausted;
-        if (filtered.length > 6 || canFeed || videoFeedExhausted) {
+        if (hasLocalMore || canFeed || videoFeedExhausted) {
           const footer = document.createElement('div');
           footer.id = 'video-list-footer';
           footer.className = 'flex flex-col items-start gap-xs';
-          const caption = document.createElement('span');
-          caption.className = 'font-label text-label-sm uppercase opacity-65';
-          caption.textContent = 'SHOWING ' + visible.length + ' OF ' + filtered.length;
-          footer.appendChild(caption);
-          if (canFeed) {
+          if (filtered.length > 6) {
+            const caption = document.createElement('span');
+            caption.className = 'font-label text-label-sm uppercase opacity-65';
+            caption.textContent = 'SHOWING ' + visible.length + ' OF ' + filtered.length;
+            footer.appendChild(caption);
+          }
+          if (hasLocalMore || canFeed) {
             const more = document.createElement('button');
             more.type = 'button';
             more.id = 'btn-load-more-videos';
@@ -3005,31 +3011,33 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               more.textContent = 'LOADING…';
               more.disabled = true;
               more.setAttribute('aria-busy', 'true');
+            } else if (hasLocalMore) {
+              more.textContent = 'LOAD MORE (' + Math.min(6, filtered.length - visible.length) + ' MORE)';
             } else {
-              const localLeft = filtered.length - visible.length;
-              more.textContent = localLeft > 0
-                ? 'LOAD MORE (' + Math.min(6, localLeft) + ' MORE)'
-                : 'LOAD MORE';
+              more.textContent = 'LOAD MORE';
             }
             more.addEventListener('click', () => {
               if (videoFeedLoading) return;
               // (a) Always reveal the next local page first.
               videoListVisible += 6;
-              const localExhausted = Math.min(videoListVisible, filtered.length) >= filtered.length;
-              if (!localExhausted) {
+              if (filtered.length > videoListVisible) {
                 // Plenty of local rows left: pure reveal, no network.
                 renderVideosView();
                 videoFeedFocusAfterRender();
                 return;
               }
-              // (b) Local pool exhausted: ask the server for genuinely new rows.
-              // The click starts the ladder synchronously (LOADING… renders
-              // before the first await resolves), then re-renders when done.
+              // (b) Local pool exhausted: only an authoritative catalog may ask
+              // the server for genuinely new rows.
+              if (!canFeed) {
+                renderVideosView();
+                videoFeedFocusAfterRender();
+                return;
+              }
               videoFeedLoadMore().then(() => videoFeedFocusAfterRender());
               renderVideosView();
             });
             footer.appendChild(more);
-          } else if (videoFeedExhausted) {
+          } else {
             // The whole broadening ladder came back empty: say so honestly and
             // stop offering a button that cannot do anything.
             const done = document.createElement('span');
