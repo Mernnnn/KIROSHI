@@ -13,8 +13,9 @@
 //       {zh, pinyin, en, start_seconds, duration_seconds}
 //     zh is required and must contain Han; starts are non-decreasing; every
 //     duration is positive; payload sizes are bounded.
-//   * Publishing requires review, a reviewer, a transcript source and a valid
-//     transcript.
+//   * Publishing requires review and a reviewer, plus exactly one of: a valid
+//     non-empty transcript with a source, or an empty transcript (subtitles
+//     unavailable) with no source.
 //   * Metadata refreshes may only touch the YouTube-owned columns. Transcript,
 //     status, HSK, reviewer and discovery provenance are never overwritten by
 //     a refresh.
@@ -237,8 +238,9 @@ export function validateTranscript(transcript) {
 }
 
 /**
- * Publishing gate: reviewed flag, reviewer, transcript source and a valid
- * non-empty transcript are all required.
+ * Publishing gate: reviewed flag and reviewer are required. A non-empty
+ * transcript additionally needs a transcript source; an empty transcript is the
+ * explicit subtitles-unavailable state and must carry no source.
  */
 export function validatePublishGate(candidate) {
   if (!isPlainObject(candidate)) {
@@ -250,10 +252,14 @@ export function validatePublishGate(candidate) {
   if (typeof candidate.reviewed_by !== 'string' || candidate.reviewed_by.trim() === '') {
     return { ok: false, reason: 'missing_reviewer' };
   }
-  if (
-    typeof candidate.transcript_source !== 'string' ||
-    candidate.transcript_source.trim() === ''
-  ) {
+  const hasSource =
+    typeof candidate.transcript_source === 'string' &&
+    candidate.transcript_source.trim() !== '';
+  if (Array.isArray(candidate.transcript) && candidate.transcript.length === 0) {
+    if (hasSource) return { ok: false, reason: 'source_without_transcript' };
+    return { ok: true, transcript: [] };
+  }
+  if (!hasSource) {
     return { ok: false, reason: 'missing_source' };
   }
   const transcript = validateTranscript(candidate.transcript);
@@ -374,16 +380,28 @@ export function buildUnavailableRejectUpdate(now = new Date()) {
 const LESSON_TEXT_RE =
   /(?:\bHSK\s*[1-9]\b|\blearn\s+(?:mandarin|chinese)\b|\bchinese\s+(?:lesson|listening|class|course|grammar|vocabulary)\b|\bmandarin\s+(?:lesson|class|course)\b|中文(?:教学|课程|教程|课堂)|汉语(?:教学|课程|教程|课堂)|学习中文|学习汉语|学中文|学汉语|听力练习|语法课|词汇课)/i;
 
-export function isDiscoveryCandidate(item) {
-  if (!isPlainObject(item) || !isPublicEmbeddable(item)) return false;
+/**
+ * Return null when the item is a valid discovery candidate, otherwise a
+ * bounded, enumerable reason string. Single source of truth for the gate:
+ * isDiscoveryCandidate must delegate to this, not duplicate it.
+ */
+export function discoverySkipReason(item) {
+  if (!isPublicEmbeddable(item)) return 'unavailable';
   const snippet = isPlainObject(item.snippet) ? item.snippet : {};
   const contentDetails = isPlainObject(item.contentDetails) ? item.contentDetails : {};
   const duration = parseIso8601Duration(contentDetails.duration);
-  if (duration === null || duration < 180) return false;
+  if (duration === null) return 'no_duration';
+  if (duration < 180) return 'too_short';
   const text = [snippet.title, snippet.channelTitle]
     .filter((value) => typeof value === 'string')
     .join(' ');
-  return !LESSON_TEXT_RE.test(text);
+  if (LESSON_TEXT_RE.test(text)) return 'lesson_like_title';
+  return null;
+}
+
+/** True when discovery may queue the item; see discoverySkipReason. */
+export function isDiscoveryCandidate(item) {
+  return discoverySkipReason(item) === null;
 }
 
 export function buildCandidateInsert(level, discoveryQuery, item, now = new Date()) {
@@ -542,7 +560,9 @@ export function parseCaption(input) {
 
 /**
  * Validate a discovery request: optional legacy levels are checked but never
- * used to choose content; max is 1..10 and extra queries are bounded.
+ * used to choose content; max is 1..10; extra queries are bounded; explicit
+ * operator ids (stable key or YouTube id) bypass search and go straight to
+ * videos.list.
  */
 export function validateDiscoverRequest(request) {
   if (!isPlainObject(request)) {
@@ -575,7 +595,16 @@ export function validateDiscoverRequest(request) {
     return { valid: false, reason: 'bad_queries' };
   }
 
-  return { valid: true, levels: [...seen].sort((a, b) => a - b), max, queries };
+  const ids = normalizeVideoKeys(request.ids, MAX_REFRESH_BATCH);
+  if (!ids.valid) return ids;
+
+  return {
+    valid: true,
+    levels: [...seen].sort((a, b) => a - b),
+    max,
+    queries,
+    ids: ids.keys,
+  };
 }
 
 /**
@@ -619,7 +648,13 @@ export function normalizeVideoKeys(values, max = MAX_REFRESH_BATCH) {
   return { valid: true, keys };
 }
 
-/** Validate an import request and return a normalized payload. */
+/**
+ * Validate an import request and return a normalized payload.
+ *
+ * transcript may be an empty array, which means "subtitles unavailable" and is
+ * valid ONLY when transcript_source is null/absent. A non-empty transcript keeps
+ * every existing rule and must carry a source. Everything else is unchanged.
+ */
 export function validateImportRequest(request) {
   if (!isPlainObject(request)) {
     return { valid: false, reason: 'not_object' };
@@ -633,9 +668,19 @@ export function validateImportRequest(request) {
     return { valid: false, reason: 'bad_hsk' };
   }
 
-  const transcript = validateTranscript(request.transcript);
-  if (!transcript.valid) {
-    return { valid: false, reason: `transcript:${transcript.reason}` };
+  const noSubtitles =
+    Array.isArray(request.transcript) && request.transcript.length === 0;
+  let transcript;
+  if (noSubtitles) {
+    if (request.transcript_source != null) {
+      return { valid: false, reason: 'transcript:source_without_lines' };
+    }
+    transcript = { valid: true, lines: [] };
+  } else {
+    transcript = validateTranscript(request.transcript);
+    if (!transcript.valid) {
+      return { valid: false, reason: `transcript:${transcript.reason}` };
+    }
   }
 
   if (

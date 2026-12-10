@@ -19,8 +19,10 @@
 //   --caption <file>     Parse a WebVTT/SRT caption file into the transcript.
 //   --dry-run            Validate + build the request, print a summary, send
 //                        nothing.
-//   --publish            Mark the import reviewed (requires reviewed_by and
-//                        transcript_source in the payload).
+//   --publish            Mark the import reviewed. Requires reviewed_by. A
+//                        non-empty transcript also requires transcript_source;
+//                        an empty transcript publishes as subtitles-unavailable
+//                        and must carry no source.
 //   --allow-incomplete   Permit publishing lines without pinyin and English.
 //   --allow-rejected     Allow re-import/review/publish of a row currently in
 //                        status 'rejected'. Without it the server refuses with
@@ -193,7 +195,8 @@ function main() {
     if (options.publish) {
       const gate = validatePublishGate(request);
       if (!gate.ok) die(`publish blocked: ${gate.reason}`);
-      if (!options.allowIncomplete && !allLinesComplete(gate.transcript)) {
+      // Empty transcript = subtitles unavailable: no completeness check.
+      if (gate.transcript.length > 0 && !options.allowIncomplete && !allLinesComplete(gate.transcript)) {
         die('publish blocked: transcript lines need pinyin and en (use --allow-incomplete)');
       }
     }
@@ -234,7 +237,9 @@ function summarize(request) {
   if (Array.isArray(request.transcript)) {
     const check = validateTranscript(request.transcript);
     fields.transcript_lines = String(request.transcript.length);
-    fields.transcript_valid = check.valid ? 'yes' : `no (${check.reason})`;
+    fields.transcript_valid = request.transcript.length === 0
+      ? 'n/a (subtitles unavailable)'
+      : check.valid ? 'yes' : `no (${check.reason})`;
   }
   if (request.reviewed != null) fields.reviewed = String(request.reviewed === true);
   if (typeof request.reviewed_by === 'string') fields.reviewed_by = request.reviewed_by;
@@ -279,7 +284,7 @@ async function post(url, key, body) {
 
 function sanitizeResult(data) {
   if (typeof data !== 'object' || data === null) return { ok: false };
-  const allowed = ['ok', 'action', 'status', 'created', 'inserted', 'refreshed', 'rejected', 'skipped'];
+  const allowed = ['ok', 'action', 'status', 'created', 'inserted', 'refreshed', 'rejected', 'skipped', 'skips'];
   const out = {};
   for (const key of allowed) {
     if (Object.hasOwn(data, key)) out[key] = data[key];

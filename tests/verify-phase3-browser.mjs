@@ -1022,7 +1022,9 @@ try {
     const malformed = [
       ROW_A,
       { id: 'yt_short', youtube_id: 'short', title: 'bad id', hsk_level: 1 },
-      Object.assign({}, ROW_B, { transcript: [] }),
+      // transcript: [] is now VALID (subtitles unavailable); a non-array
+      // transcript is the malformation that must be dropped.
+      Object.assign({}, ROW_B, { transcript: 'not-an-array' }),
       Object.assign({}, ROW_C, { hsk_level: 9 }),
       null,
       'not-a-row'
@@ -1035,6 +1037,7 @@ try {
     const { page } = h;
     const st = await openVideos(page);
     const cat = await videoCatalog(page);
+    // ROW_A survives; every other entry is malformed and dropped.
     check('H1 malformed remote rows are omitted, valid row survives',
       st.status === 'ready' && st.count === 1 && cat.length === 1 && cat[0].id === ROW_A.id,
       JSON.stringify(cat.map((r) => r.id)));
@@ -1052,6 +1055,22 @@ try {
     check('H3 all-invalid response never erases the validated cache',
       (await allBad.page.evaluate((k) => localStorage.getItem(k), CACHE_KEY)) !== null);
     await allBad.ctx.close();
+
+    // The subtitles-unavailable row renders the honest hint, not lines.
+    const noSubs = await makeHarness('H-nosubs', {
+      handler: (name) => name === 'get_published_videos'
+        ? { status: 200, body: [Object.assign({}, ROW_A, { transcript: [], transcript_source: null })] }
+        : { status: 200, body: [] }
+    });
+    const stNoSubs = await openVideos(noSubs.page);
+    check('H4 subtitles-unavailable row is accepted and rendered',
+      stNoSubs.status === 'ready' && stNoSubs.count === 1, JSON.stringify(stNoSubs));
+    const hint = await noSubs.page.evaluate(() =>
+      (document.getElementById('video-transcript-lines') || {}).textContent || '');
+    check('H5 subtitles-unavailable shows the honest hint',
+      /SUBTITLES UNAVAILABLE FOR THIS VIDEO/.test(hint) && /字幕暂无/.test(hint),
+      JSON.stringify(hint));
+    await noSubs.ctx.close();
 
     // XSS strings must render as text only.
     const xssTitle = '<img src=x onerror="window.__xss=1">中文课';

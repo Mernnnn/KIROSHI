@@ -39,7 +39,7 @@ import {
   buildMetadataUpdate,
   buildUnavailableRejectUpdate,
   DISCOVERY_CATEGORIES,
-  isDiscoveryCandidate,
+  discoverySkipReason,
   isPublicEmbeddable,
   parseBearerToken,
   stableVideoId,
@@ -227,28 +227,40 @@ async function actionDiscover(env, body) {
   const request = validateDiscoverRequest(body ?? {});
   if (!request.valid) throw new HttpError(400, 'bad_request');
 
+  const max = Math.min(request.max, MAX_SEARCH_RESULTS);
+  const found = new Map(); // youtubeId -> { query }
+  const operatorIds = new Set(); // explicit operator picks: heuristic gates waived
+
+  // Operator-supplied ids bypass search entirely and flow through the same
+  // videos.list fetch + review-queue logic as search results.
+  for (const key of request.ids) {
+    found.set(key.youtubeId, { query: null });
+    operatorIds.add(key.youtubeId);
+  }
+
   // Content-first discovery: do not search HSK titles or pretend a query can
   // establish a learner level. All new rows get the same provisional label;
   // only the authorized import/review workflow assigns a final HSK level.
-  const plan = DISCOVERY_CATEGORIES.map((query) => ({ query }));
+  // Explicit operator ids skip the default category searches entirely (an
+  // "add this video" request); explicit queries alongside ids still run.
+  const plan = [];
+  if (request.ids.length === 0) {
+    plan.push(...DISCOVERY_CATEGORIES.map((query) => ({ query })));
+  }
   for (const query of request.queries) plan.push({ query });
-
-  const max = Math.min(request.max, MAX_SEARCH_RESULTS);
-  const found = new Map(); // youtubeId -> { query }
   let searchCalls = 0;
-
   for (const { query } of plan) {
     if (searchCalls >= MAX_SEARCH_CALLS) break;
     searchCalls += 1;
-    const ids = await searchVideoIds(env, query, max);
-    for (const youtubeId of ids) {
+    const searchIds = await searchVideoIds(env, query, max);
+    for (const youtubeId of searchIds) {
       if (!found.has(youtubeId)) found.set(youtubeId, { query });
     }
   }
 
   const ids = [...found.keys()];
   if (ids.length === 0) {
-    return { ok: true, action: 'discover', inserted: 0, refreshed: 0, rejected: 0, skipped: 0 };
+    return { ok: true, action: 'discover', inserted: 0, refreshed: 0, rejected: 0, skipped: 0, skips: [] };
   }
 
   const items = await fetchVideoItems(env, ids);
@@ -267,6 +279,7 @@ async function actionDiscover(env, body) {
   let refreshed = 0;
   let rejected = 0;
   let skipped = 0;
+  const skips = [];
   const inserts = [];
   const updates = []; // { id, body } metadata or reject payloads
 
@@ -284,6 +297,7 @@ async function actionDiscover(env, body) {
       } else {
         // Nonpublished rows stay exactly as they are (no invalid transition).
         skipped += 1;
+        skips.push({ youtube_id: youtubeId, reason: 'unavailable' });
       }
       continue;
     }
@@ -293,6 +307,7 @@ async function actionDiscover(env, body) {
       // import with allow_rejected can revive them.
       if (row.status === 'rejected') {
         skipped += 1;
+        skips.push({ youtube_id: youtubeId, reason: 'rejected' });
         continue;
       }
       // Metadata-only update. buildMetadataUpdate cannot publish, touch
@@ -303,11 +318,20 @@ async function actionDiscover(env, body) {
     }
 
     const meta = found.get(youtubeId);
-    const candidate = isDiscoveryCandidate(item)
+    // Operator picks waive the heuristic search gates (duration floor, lesson
+    // title filter): the operator chose this video deliberately, and human
+    // review still gates publication. Public+embeddable was checked above.
+    const heuristic = operatorIds.has(youtubeId)
+      ? null
+      : discoverySkipReason(item);
+    const candidate = heuristic === null
       ? buildCandidateInsert(null, meta.query, item, now)
       : null;
     if (!candidate) {
       skipped += 1;
+      // A null candidate after a clean gate means the row could not satisfy the
+      // table contract; report it under the same bounded enum.
+      skips.push({ youtube_id: youtubeId, reason: heuristic ?? 'unavailable' });
       continue;
     }
     inserts.push(candidate);
@@ -343,6 +367,7 @@ async function actionDiscover(env, body) {
     refreshed,
     rejected,
     skipped,
+    skips,
   };
 }
 

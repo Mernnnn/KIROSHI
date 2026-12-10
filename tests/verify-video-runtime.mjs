@@ -75,15 +75,20 @@ const { handleRequest } = await importEdgeFunction();
 
 const PUBLISHED_REQUIRED = (row) =>
   row.status === 'published'
-    ? // 0007/0008: an unreviewed candidate may carry a null level, but the
-      // published CHECK still requires a reviewed 1..6 level.
+    ? // 0007/0008/0012: an unreviewed candidate may carry a null level, but the
+      // published CHECK still requires a reviewed 1..6 level and exactly one of:
+      // a valid non-empty transcript with a source, or an empty transcript with
+      // no source (subtitles unavailable).
       Number.isInteger(row.hsk_level) &&
       row.hsk_level >= 1 &&
       row.hsk_level <= 6 &&
       row.embeddable === true &&
-      validateTranscript(row.transcript).valid &&
-      typeof row.transcript_source === 'string' &&
-      row.transcript_source.trim() !== '' &&
+      ((validateTranscript(row.transcript).valid &&
+        typeof row.transcript_source === 'string' &&
+        row.transcript_source.trim() !== '') ||
+        (Array.isArray(row.transcript) &&
+          row.transcript.length === 0 &&
+          row.transcript_source == null)) &&
       typeof row.reviewed_by === 'string' &&
       row.reviewed_by.trim() !== '' &&
       row.reviewed_at != null
@@ -116,6 +121,13 @@ function selectFields(row, select) {
     if (name in row) out[name] = row[name];
   }
   return out;
+}
+
+// Mirrors 0012: an empty transcript publishes with no source.
+function sourceFor(body) {
+  if (body.p_status !== 'published') return null;
+  const source = body.p_transcript_source;
+  return typeof source === 'string' && source.trim() !== '' ? source : null;
 }
 
 function createDb(initialRows = [], options = {}) {
@@ -175,8 +187,8 @@ function createDb(initialRows = [], options = {}) {
             published_at: body.p_published_at,
             thumbnail_url: body.p_thumbnail_url,
             transcript: body.p_transcript,
-            transcript_source:
-              body.p_status === 'published' ? body.p_transcript_source : null,
+            // 0012: source only pairs with a non-empty transcript.
+            transcript_source: sourceFor(body),
             reviewed_by: body.p_status === 'published' ? body.p_reviewed_by : null,
             reviewed_at: body.p_status === 'published' ? body.p_reviewed_at ?? now : null,
             status: body.p_status,
@@ -202,8 +214,7 @@ function createDb(initialRows = [], options = {}) {
           published_at: body.p_published_at,
           thumbnail_url: body.p_thumbnail_url,
           transcript: body.p_transcript,
-          transcript_source:
-            body.p_status === 'published' ? body.p_transcript_source : null,
+          transcript_source: sourceFor(body),
           reviewed_by: body.p_status === 'published' ? body.p_reviewed_by : null,
           reviewed_at: body.p_status === 'published' ? body.p_reviewed_at ?? now : null,
           status: body.p_status,
@@ -601,6 +612,58 @@ await test('discovery appends an explicit custom content query', async () => {
   assert.equal(stored.status, 'review');
 });
 
+await test('discovery with explicit operator ids skips search and inserts them as review', async () => {
+  setEnv();
+  const db = createDb();
+  const id = 'cHKQDMi-Cz0';
+  db.setYouTube(new Map(), new Map([[id, ytItem({ id })]]));
+  installFetch(db);
+
+  const res = await call({ action: 'discover', max: 5, ids: [id] });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.inserted, 1);
+  // No search.list call was made at all: ids bypass discovery queries.
+  assert.equal(db.log.searches.length, 0);
+  const stored = db.rows.get(id);
+  assert.equal(stored.status, 'review');
+  assert.equal(stored.hsk_level, null);
+  assert.equal(stored.discovery_query, null);
+});
+
+await test('discovery with a lesson-like operator id is still queued for review', async () => {
+  setEnv();
+  const db = createDb();
+  const id = 'TUJw4nfN7S8';
+  db.setYouTube(
+    new Map(),
+    new Map([
+      [
+        id,
+        ytItem({
+          id,
+          snippet: {
+            title: 'HSK 1 语法课程｜学习中文',
+            channelTitle: '中文学习频道',
+            channelId: 'UC1234567890abcdefghij',
+            publishedAt: '2026-01-02T03:04:05Z',
+            thumbnails: { high: { url: 'https://i.ytimg.com/vi/x/high.jpg' } },
+          },
+        }),
+      ],
+    ]),
+  );
+  installFetch(db);
+
+  const res = await call({ action: 'discover', max: 5, ids: [id] });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  // Operator picks waive the heuristic search gates: the operator chose this
+  // video deliberately, and human review still gates publication.
+  assert.equal(res.body.inserted, 1);
+  const stored = db.rows.get(id);
+  assert.equal(stored.status, 'review');
+  assert.equal(stored.hsk_level, null);
+});
+
 await test('discovery filters HSK/lesson-like titles and sub-180s videos', async () => {
   setEnv();
   const db = createDb();
@@ -826,6 +889,69 @@ await test('discovery never revives a rejected row', async () => {
   assert.equal(res.body.skipped, 1);
   assert.equal(db.rows.get(id).status, 'rejected');
   assert.equal(db.log.patchBodies.length, 0);
+});
+
+await test('discovery still reports too_short for a SEARCH-discovered id that is under 180s', async () => {
+  setEnv();
+  const db = createDb();
+  const id = 'SHORTbbbbbb';
+  db.setYouTube(
+    new Map([
+      ['slow chinese cooking vlog', [id]],
+    ]),
+    new Map([
+      [id, ytItem({ id, contentDetails: { duration: 'PT2M0S', caption: 'true' } })],
+    ]),
+  );
+  installFetch(db);
+
+  // Search results (not operator picks) keep the heuristic gates.
+  const res = await call({ action: 'discover', max: 5, queries: ['slow chinese cooking vlog'] });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.inserted, 0);
+  assert.equal(res.body.skipped, 1);
+  assert.deepEqual(res.body.skips, [{ youtube_id: id, reason: 'too_short' }]);
+  assert.equal(db.rows.has(id), false);
+});
+
+await test('discovery reports unavailable for a private operator id', async () => {
+  setEnv();
+  const db = createDb();
+  const id = 'PRIVATEaaaa';
+  db.setYouTube(
+    new Map(),
+    new Map([
+      [
+        id,
+        ytItem({
+          id,
+          status: { privacyStatus: 'private', embeddable: true },
+        }),
+      ],
+    ]),
+  );
+  installFetch(db);
+
+  const res = await call({ action: 'discover', max: 5, ids: [id] });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.inserted, 0);
+  assert.equal(res.body.skipped, 1);
+  assert.deepEqual(res.body.skips, [{ youtube_id: id, reason: 'unavailable' }]);
+  assert.equal(db.rows.has(id), false);
+});
+
+await test('discovery reports rejected for an operator id with a rejected row', async () => {
+  setEnv();
+  const id = 'dQw4w9WgXcQ';
+  const db = createDb([rowFrom({ status: 'rejected' })]);
+  db.setYouTube(new Map(), new Map([[id, ytItem({ id })]]));
+  installFetch(db);
+
+  const res = await call({ action: 'discover', max: 5, ids: [id] });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.skipped, 1);
+  assert.deepEqual(res.body.skips, [{ youtube_id: id, reason: 'rejected' }]);
+  assert.equal(db.rows.get(id).status, 'rejected');
 });
 
 await test('discovery bounds metadata PATCH concurrency to <= 6', async () => {

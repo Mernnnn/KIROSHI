@@ -24,6 +24,7 @@ import {
   buildMetadataUpdate,
   buildUnavailableRejectUpdate,
   constantTimeEqualBytes,
+  discoverySkipReason,
   isFresh30Days,
   isDiscoveryCandidate,
   isPublicEmbeddable,
@@ -372,6 +373,20 @@ test('publish gate requires a transcript source', () => {
   assert.equal(
     validatePublishGate({ ...publishedCandidate, transcript_source: '' }).reason,
     'missing_source',
+  );
+});
+
+test('publish gate allows an empty transcript only without a source', () => {
+  const noSubtitles = validatePublishGate({
+    reviewed: true,
+    reviewed_by: 'imran',
+    transcript: [],
+  });
+  assert.equal(noSubtitles.ok, true);
+  assert.deepEqual(noSubtitles.transcript, []);
+  assert.equal(
+    validatePublishGate({ ...publishedCandidate, transcript: [] }).reason,
+    'source_without_transcript',
   );
 });
 
@@ -877,12 +892,34 @@ test('import request validates id, HSK and transcript', () => {
   assert.equal(validateImportRequest({ ...base, youtube_id: 'nope' }).reason, 'bad_video_id');
   assert.equal(validateImportRequest({ ...base, hsk_level: 0 }).reason, 'bad_hsk');
   assert.equal(validateImportRequest({ ...base, hsk_level: 7 }).reason, 'bad_hsk');
+  // An empty transcript means subtitles unavailable; it may carry no source.
   assert.equal(
     validateImportRequest({ ...base, transcript: [] }).reason,
-    'transcript:empty',
+    'transcript:source_without_lines',
   );
   assert.equal(validateImportRequest({ ...base, transcript_source: '  ' }).reason, 'bad_source');
   assert.equal(validateImportRequest({ ...base, reviewed_by: '' }).reason, 'bad_reviewer');
+});
+
+test('import request accepts an empty transcript when no source is given', () => {
+  const ok = validateImportRequest({
+    youtube_id: 'dQw4w9WgXcQ',
+    hsk_level: 2,
+    transcript: [],
+  });
+  assert.equal(ok.valid, true);
+  assert.deepEqual(ok.transcript, []);
+  assert.equal(ok.transcriptSource, '');
+  // An explicit null source is also absent and therefore allowed.
+  assert.equal(
+    validateImportRequest({
+      youtube_id: 'dQw4w9WgXcQ',
+      hsk_level: 2,
+      transcript: [],
+      transcript_source: null,
+    }).valid,
+    true,
+  );
 });
 
 test('import request accepts a stable key spelling', () => {
@@ -950,6 +987,22 @@ test('discovery accepts optional queries and rejects malformed ones', () => {
   assert.equal(validateDiscoverRequest({ levels: [1], max: 5, queries: [1] }).reason, 'bad_queries');
   const many = Array.from({ length: 11 }, (_, i) => `q${i}`);
   assert.equal(validateDiscoverRequest({ levels: [1], max: 5, queries: many }).reason, 'bad_queries');
+});
+
+test('discovery accepts explicit operator ids, deduped and bounded', () => {
+  const ok = validateDiscoverRequest({
+    max: 5,
+    ids: ['cHKQDMi-Cz0', 'yt_oXsGIcz3LOA', 'cHKQDMi-Cz0'],
+  });
+  assert.equal(ok.valid, true);
+  assert.deepEqual(ok.ids, [
+    { youtubeId: 'cHKQDMi-Cz0', videoId: 'yt_cHKQDMi-Cz0' },
+    { youtubeId: 'oXsGIcz3LOA', videoId: 'yt_oXsGIcz3LOA' },
+  ]);
+  assert.equal(validateDiscoverRequest({ max: 5, ids: ['nope'] }).reason, 'bad_video_id');
+  const tooMany = Array.from({ length: MAX_REFRESH_BATCH + 1 }, (_, i) => `id${i}aaaaaaa`);
+  assert.equal(validateDiscoverRequest({ max: 5, ids: tooMany }).reason, 'too_many_ids');
+  assert.deepEqual(validateDiscoverRequest({ max: 5 }).ids, []);
 });
 
 // ---------------------------------------------------------------------------
@@ -1034,6 +1087,48 @@ test('isDiscoveryCandidate rejects non-public/nonembeddable and malformed items'
   );
   assert.equal(isDiscoveryCandidate(null), false);
   assert.equal(isDiscoveryCandidate(discoveryItem('自然内容', { duration: 'PT' })), false);
+});
+
+test('discoverySkipReason reports each bounded reason and null for a valid candidate', () => {
+  // unavailable: not an object, or not public+embeddable
+  assert.equal(discoverySkipReason(null), 'unavailable');
+  assert.equal(discoverySkipReason('nope'), 'unavailable');
+  assert.equal(
+    discoverySkipReason({
+      ...discoveryItem('自然内容'),
+      status: { privacyStatus: 'private', embeddable: true },
+    }),
+    'unavailable',
+  );
+  assert.equal(
+    discoverySkipReason({
+      ...discoveryItem('自然内容'),
+      status: { privacyStatus: 'public', embeddable: false },
+    }),
+    'unavailable',
+  );
+  // no_duration: missing or unparseable contentDetails.duration
+  assert.equal(discoverySkipReason(discoveryItem('自然内容', { duration: 'PT' })), 'no_duration');
+  assert.equal(discoverySkipReason(discoveryItem('自然内容', { duration: '' })), 'no_duration');
+  // too_short: under 180 seconds
+  assert.equal(discoverySkipReason(discoveryItem('vlog 片段', { duration: 'PT1M30S' })), 'too_short');
+  assert.equal(discoverySkipReason(discoveryItem('vlog 片段', { duration: 'PT2M59S' })), 'too_short');
+  // lesson_like_title: HSK/lesson wording in title or channel
+  assert.equal(discoverySkipReason(discoveryItem('HSK 3 语法课程 第1课')), 'lesson_like_title');
+  assert.equal(
+    discoverySkipReason(discoveryItem('周末去哪儿', { channel: '学习中文频道' })),
+    'lesson_like_title',
+  );
+  // null: a clean 180s+ candidate
+  assert.equal(discoverySkipReason(discoveryItem('我在台湾的一天｜台南小吃 vlog')), null);
+  assert.equal(discoverySkipReason(discoveryItem('vlog 片段', { duration: 'PT3M0S' })), null);
+});
+
+test('isDiscoveryCandidate agrees with discoverySkipReason', () => {
+  const good = discoveryItem('我在台湾的一天｜台南小吃 vlog');
+  const bad = discoveryItem('vlog 片段', { duration: 'PT1M30S' });
+  assert.equal(isDiscoveryCandidate(good), discoverySkipReason(good) === null);
+  assert.equal(isDiscoveryCandidate(bad), discoverySkipReason(bad) === null);
 });
 
 const candidate = buildCandidateInsert(null, '中文 日常 vlog', GOOD_VIDEO_ITEM, new Date('2026-03-01T00:00:00Z'));
@@ -1222,7 +1317,7 @@ test('function caps search results and refresh chunk at contract bounds', () => 
 
 test('discover inserts review candidates and refreshes existing metadata only', () => {
   const block = FN.slice(FN.indexOf('async function actionDiscover'), FN.indexOf('async function actionImport'));
-  assert.match(block, /isDiscoveryCandidate\(item\)/);
+  assert.match(block, /discoverySkipReason\(item\)/);
   assert.match(block, /buildCandidateInsert\(null, meta\.query, item, now\)/);
   assert.match(block, /buildMetadataUpdate\(item, now\)/);
   assert.match(block, /existing\.get\(youtubeId\)/);
@@ -1376,11 +1471,39 @@ test('CLI supports the documented flags', () => {
   assert.match(CLI, /request\.allow_rejected = true/);
 });
 
-test('CLI gates publish on review, reviewer, source and complete lines', () => {
+test('CLI gates publish on review, reviewer and transcript/source pairing', () => {
   assert.match(CLI, /validatePublishGate\(request\)/);
   assert.match(CLI, /allLinesComplete\(gate\.transcript\)/);
   assert.match(CLI, /--allow-incomplete/);
   assert.match(CLI, /request\.reviewed = true/);
+});
+
+test('CLI publishes a no-subtitles video with a reviewer and no source', () => {
+  const payload = JSON.stringify({
+    action: 'import',
+    youtube_id: 'dQw4w9WgXcQ',
+    hsk_level: 2,
+    transcript: [],
+    reviewed_by: 'imran',
+  });
+  const allowed = spawnSync(process.execPath, [CLI_PATH, '-', '--publish', '--dry-run'], {
+    input: payload,
+    encoding: 'utf8',
+  });
+  assert.equal(allowed.status, 0, allowed.stderr);
+
+  // Reviewer is still required even without subtitles.
+  const blocked = spawnSync(process.execPath, [CLI_PATH, '-', '--publish', '--dry-run'], {
+    input: JSON.stringify({
+      action: 'import',
+      youtube_id: 'dQw4w9WgXcQ',
+      hsk_level: 2,
+      transcript: [],
+    }),
+    encoding: 'utf8',
+  });
+  assert.notEqual(blocked.status, 0);
+  assert.match(blocked.stderr, /publish blocked/);
 });
 
 test('CLI sanitizes output and never echoes secrets or upstream bodies', () => {

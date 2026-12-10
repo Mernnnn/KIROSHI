@@ -2160,10 +2160,12 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       // Mirrors public.video_transcript_valid(jsonb): at least one line, zh with
       // Han, bounded pinyin/en, finite non-negative starts, positive durations,
-      // non-decreasing starts and the same aggregate caps.
+      // non-decreasing starts and the same aggregate caps. An empty array is the
+      // explicit subtitles-unavailable state and validates to [].
       function sanitizeVideoTranscript(raw) {
         if (!Array.isArray(raw)) return null;
-        if (raw.length < 1 || raw.length > VIDEO_MAX_LINES) return null;
+        if (raw.length === 0) return [];
+        if (raw.length > VIDEO_MAX_LINES) return null;
         const lines = [];
         let prevStart = 0;
         let totalZh = 0;
@@ -2808,6 +2810,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           const hint = document.createElement('div');
           hint.className = 'font-label text-label-sm uppercase opacity-65 px-sm py-md leading-relaxed';
           hint.textContent = 'SELECT A PUBLISHED VIDEO TO READ ITS TIMED TRANSCRIPT.';
+          box.appendChild(hint);
+          return;
+        }
+        if (vid.transcript.length === 0) {
+          const hint = document.createElement('div');
+          hint.className = 'font-label text-label-sm uppercase opacity-65 px-sm py-md leading-relaxed';
+          hint.textContent = 'SUBTITLES UNAVAILABLE FOR THIS VIDEO. 字幕暂无。';
           box.appendChild(hint);
           return;
         }
