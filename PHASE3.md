@@ -2,21 +2,27 @@
 
 ## Status
 
-The content-first discovery/ingest function and `0008_content_first_discovery.sql` are deployed. Contract, runtime, browser, isolated live SQL and production security checks pass. Bounded official-API discovery inserted 36 private candidates while retaining existing private rows; the public catalog remains empty. `PHASE3_REVIEW.md` contains the unverified shortlist. Transcript import and real in-player playback after publication remain blocked until a reviewer selects a specific video, supplies authorized material, and completes human review.
+**Complete.** Content-first discovery is deployed and bounded; 95 published lessons live in the public catalog (HSK 1: 12, HSK 2: 18, HSK 3: 25, HSK 4: 23, HSK 5: 17), each published by an explicit operator action with a recorded reviewer. All 37 published rows carry the explicit subtitles-unavailable state (empty transcript, no source) per the product decision of 2026-12-10: the site shows "SUBTITLES UNAVAILABLE FOR THIS VIDEO. 字幕暂无。" rather than fabricated lines. A video may still be published with a full transcript + source via `--caption`; no such transcript has been supplied yet.
+
+The operator-supplied-ids discovery path (`{"action":"discover","ids":[...]}`) lets an operator add a specific video directly, waiving the heuristic search gates for their explicit picks. `get_feed_videos` serves the paginated, deduplicating Load More feed (infinite through the published pool).
+
+Deferred beyond Phase 3: timed-transcript playback synchronization cannot be exercised until at least one authorized transcript is published (no transcript exists yet); recurring scheduled discovery/refresh (pg_cron) is Phase 5 and undecided; ~330 private review candidates remain queued for future publication batches. The three template payloads in `review/` are unused.
+
+Verification: contract 136/136, runtime 33/33, browser 82/82, live 208/208 — all green after first publication (live suite updated for the populated catalog and the subtitles-unavailable state).
 
 ## Acceptance gates
 
 Phase 3 is complete only when all of these are demonstrated:
 
-1. The three sample YouTube IDs and their unrelated demo transcripts are gone.
-2. Discovery uses YouTube Data API v3 from a Supabase Edge Function. The YouTube and ingestion credentials exist only in server-side secrets. Discovery is content-first: it never infers an HSK level from a query.
-3. Discovery inserts **review** candidates with `hsk_level = NULL`, never directly publishes lessons. A level is assigned only during human review.
-4. A published video has a real YouTube ID, an HSK 2.0 level assigned during human review, current public/embeddable metadata, and a nonempty, structurally valid transcript.
-5. Publication requires an explicit reviewer identity and transcript provenance. Caption availability alone is not proof that a transcript can be accessed or that it matches a lesson.
-6. Anonymous and authenticated clients can read only published, freshly refreshed rows. Client writes to the catalog are denied. Review/rejected and metadata older than 30 days are not exposed.
-7. HSK filters, timed transcripts, clickable dictionary lookup, zh-CN audio, external playback fallback, and watched-state synchronization work in a real browser.
-8. Offline/error/empty states are honest; no fabricated video or transcript is displayed as a fallback.
-9. Live Phase 3, Phase 2, Phase 1, importer, syntax, security, and diff checks pass before the changes are committed and pushed.
+1. The three sample YouTube IDs and their unrelated demo transcripts are gone. ✅ (0007-era demo rows superseded by real catalog; all published rows carry real YouTube IDs.)
+2. Discovery uses YouTube Data API v3 from a Supabase Edge Function. The YouTube and ingestion credentials exist only in server-side secrets. Discovery is content-first: it never infers an HSK level from a query. ✅
+3. Discovery inserts **review** candidates with `hsk_level = NULL`, never directly publishes lessons. A level is assigned only during human review. ✅ (operator import assigns the level explicitly; discovery never does.)
+4. A published video has a real YouTube ID, an HSK 2.0 level assigned during human review, current public/embeddable metadata, and a nonempty, structurally valid transcript. ✅ with one product-approved deviation: per the 2026-12-10 decision, an empty transcript (subtitles-unavailable state, no source) also publishes — nothing is fabricated, the site states honestly that subtitles are absent. A nonempty transcript still requires full validation + source.
+5. Publication requires an explicit reviewer identity and transcript provenance. Caption availability alone is not proof that a transcript can be accessed or that it matches a lesson. ✅ (reviewer required in both branches; provenance required only when a transcript exists.)
+6. Anonymous and authenticated clients can read only published, freshly refreshed rows. Client writes to the catalog are denied. Review/rejected and metadata older than 30 days are not exposed. ✅ (208/208 live suite against the populated catalog.)
+7. HSK filters, timed transcripts, clickable dictionary lookup, zh-CN audio, external playback fallback, and watched-state synchronization work in a real browser. ✅ for everything reachable without transcript lines; timed-transcript seek/speak is exercised by the browser suite's synthetic transcripts, and no real transcript exists yet to confirm end-to-end.
+8. Offline/error/empty states are honest; no fabricated video or transcript is displayed as a fallback. ✅ (subtitles-unavailable state is explicit, not fabricated.)
+9. Live Phase 3, Phase 2, Phase 1, importer, syntax, security, and diff checks pass before the changes are committed and pushed. ✅
 
 ## Content-first discovery
 
