@@ -615,6 +615,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <div class="lg:col-span-8 flex flex-col gap-lg">
               <div class="border border-ink bg-paper">
                 <div id="yt-player-shell" class="aspect-video w-full bg-ink border-b border-ink relative">
+                  <img id="yt-player-poster" alt="" class="absolute inset-0 w-full h-full object-cover hidden" loading="lazy" referrerpolicy="no-referrer" aria-hidden="true">
                   <div id="yt-player-mount" class="absolute inset-0 w-full h-full"></div>
                   <div id="yt-player-fallback" class="hidden absolute inset-0 bg-ink text-paper p-lg flex-col items-start justify-center gap-sm font-label text-label-sm uppercase leading-relaxed whitespace-pre-line"></div>
                 </div>
@@ -961,6 +962,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       // (including ALL) always wins.
       let activeVideoId = null;
       let videoFilterHsk = (state.hskLevel >= 1 && state.hskLevel <= 6) ? String(state.hskLevel) : 'ALL';
+      // Progressive list rendering: first N rows render, LOAD MORE reveals N more.
+      let videoListVisible = 6;
       let drawerWord = null;
       let aqAnswered = false;
 
@@ -2111,6 +2114,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       // YouTube IFrame API state.
       let ytApiPromise = null;
+      // The view-open warm-up runs at most once per page lifetime; a failure
+      // here is silent and never blocks the click-time load (which retries).
+      let ytApiWarmed = false;
       let ytPlayer = null;
       let ytPlayerVideoId = null;
       let ytRequestedVideoId = null;
@@ -2365,6 +2371,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             videoCatalog = rows;
             videoCatalogSource = 'network';
             videoCatalogStatus = rows.length ? 'ready' : 'empty';
+            videoListVisible = 6;
             videoCatalogSavedAt = null;
             videoCatalogError = '';
             videoCatalogSettledAt = now;
@@ -2400,6 +2407,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           videoCatalogSource = 'cache';
         }
         videoCatalogStatus = 'loading';
+        // A (re)load replaces the catalog: restart progressive rendering fresh.
+        videoListVisible = 6;
         refreshVideosView();
 
         const client = activeSupabaseClient();
@@ -2514,6 +2523,33 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         el.classList.add('hidden');
         el.classList.remove('flex');
         el.textContent = '';
+        // Player is ready: the real frame replaces the poster. Restore the
+        // opaque default for the next fallback message.
+        el.classList.add('bg-ink');
+        hideYtPoster();
+      }
+
+      // Purely decorative poster behind the player. It paints immediately from
+      // the catalog's own thumbnail so the panel is never an empty black box
+      // while the API + iframe arrive. It sits BELOW the iframe and the fallback
+      // overlay, and carries no pointer handlers (never a click-to-play target).
+      function showYtPoster(url) {
+        const img = document.getElementById('yt-player-poster');
+        if (!img) return;
+        if (!url || !videosIsPlayableOrigin()) {
+          hideYtPoster();
+          return;
+        }
+        if (img.getAttribute('src') !== url) img.src = url;
+        img.classList.remove('hidden');
+      }
+
+      function hideYtPoster() {
+        const img = document.getElementById('yt-player-poster');
+        if (!img) return;
+        img.classList.add('hidden');
+        // Drop the reference so the decoded image can be reclaimed.
+        img.removeAttribute('src');
       }
 
       function showYtFallback(message, watchUrl) {
@@ -2535,6 +2571,12 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           link.textContent = 'OPEN ON YOUTUBE ↗';
           el.appendChild(link);
         }
+        // Transparent while a poster can show through beneath it (the loading
+        // state); opaque otherwise (file:// guidance and player errors need
+        // contrast over a dark shell).
+        const overPoster = !watchUrl && el.classList.contains('flex') &&
+          !(document.getElementById('yt-player-poster') || { classList: { contains: () => false } }).classList.contains('hidden');
+        el.classList.toggle('bg-ink', !overPoster);
         el.classList.remove('hidden');
         el.classList.add('flex');
       }
@@ -2557,6 +2599,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           ytPlayerSeq++;
           ytRequestedVideoId = null;
           destroyYtPlayer();
+          hideYtPoster();
           // No selection: still never inject the file:// broken player.
           showYtFallback(
             videosIsPlayableOrigin() ? 'NO PUBLISHED VIDEO SELECTED' : videosFileProtocolMessage(),
@@ -2569,6 +2612,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           ytPlayerSeq++;
           ytRequestedVideoId = null;
           destroyYtPlayer();
+          hideYtPoster();
           showYtFallback(
             videosFileProtocolMessage(),
             'https://www.youtube.com/watch?v=' + encodeURIComponent(video.youtubeId)
@@ -2578,10 +2622,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (ytRequestedVideoId === video.id && ytPlayer && ytPlayerVideoId === video.youtubeId) {
           return;
         }
-        if (ytFailedVideoId === video.id) return;
+        if (ytFailedVideoId === video.id) { hideYtPoster(); return; }
 
         const seq = ++ytPlayerSeq;
         ytRequestedVideoId = video.id;
+        // Show this clip's own thumbnail immediately: the iframe paints above it
+        // once ready, and hideYtFallback() clears it at that point.
+        showYtPoster(video.thumbnailUrl);
         if (!ytPlayer || ytPlayerVideoId !== video.youtubeId) {
           showYtFallback('LOADING OFFICIAL PLAYER…', null);
         }
@@ -2597,10 +2644,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             try {
               ytPlayer.cueVideoById({ videoId: video.youtubeId, startSeconds: 0 });
               ytPlayerVideoId = video.youtubeId;
+              // Reusing a live player: the frame is already painted, so the
+              // poster has done its job and must not linger underneath.
+              hideYtPoster();
               return;
             } catch (e) {}
           }
-          if (ytPlayer && ytPlayerVideoId === video.youtubeId) return;
+          if (ytPlayer && ytPlayerVideoId === video.youtubeId) { hideYtPoster(); return; }
 
           destroyYtPlayer();
           mount.textContent = '';
@@ -2639,6 +2689,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                 if (!activeVideoId || activeVideoId !== video.id) return;
                 ytRequestedVideoId = null;
                 ytFailedVideoId = video.id;
+                hideYtPoster();
                 showYtFallback('YOUTUBE PLAYER ERROR — THIS VIDEO MAY BLOCK EMBEDDING', watchUrl);
               }
             }
@@ -2648,6 +2699,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           if (!activeVideoId || activeVideoId !== video.id) return;
           ytRequestedVideoId = null;
           ytFailedVideoId = video.id;
+          hideYtPoster();
           showYtFallback(
             'YOUTUBE PLAYER UNAVAILABLE — USE THE WATCH LINK BELOW',
             'https://www.youtube.com/watch?v=' + encodeURIComponent(video.youtubeId)
@@ -2716,6 +2768,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       }
 
       function renderVideoList(filtered) {
+        // The paging footer lives as a sibling of #video-list (its parent is a
+        // flex column with gap-sm), so row-count queries see list rows only.
+        const staleFooter = document.getElementById('video-list-footer');
+        if (staleFooter) staleFooter.remove();
         const list = document.getElementById('video-list');
         if (!list) return;
         list.textContent = '';
@@ -2736,7 +2792,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           list.appendChild(empty);
           return;
         }
-        filtered.forEach((v) => {
+        // Progressive rendering: exactly the first `videoListVisible` rows are
+        // rendered; LOAD MORE adds one full page of 6. No other cap applies.
+        const visible = filtered.slice(0, videoListVisible);
+        visible.forEach((v) => {
           const isActive = v.id === activeVideoId;
           const isWatched = state.watchedVideoIds.includes(v.id);
           const btn = document.createElement('button');
@@ -2764,6 +2823,37 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           });
           list.appendChild(btn);
         });
+        if (filtered.length > 6) {
+          const footer = document.createElement('div');
+          footer.id = 'video-list-footer';
+          footer.className = 'flex flex-col items-start gap-xs';
+          const caption = document.createElement('span');
+          caption.className = 'font-label text-label-sm uppercase opacity-65';
+          caption.textContent = 'SHOWING ' + visible.length + ' OF ' + filtered.length;
+          footer.appendChild(caption);
+          if (filtered.length > visible.length) {
+            const more = document.createElement('button');
+            more.type = 'button';
+            more.id = 'btn-load-more-videos';
+            more.setAttribute('aria-controls', 'video-list');
+            more.className = 'px-md py-sm border border-ink font-label text-label-sm uppercase cursor-pointer hover:bg-ink hover:text-paper transition-colors duration-snap';
+            more.textContent = 'LOAD MORE (' + Math.min(6, filtered.length - visible.length) + ' MORE)';
+            more.addEventListener('click', () => {
+              // One full page per click, never a single row.
+              videoListVisible += 6;
+              renderVideosView();
+              // Keep keyboard focus alive across the re-render: stay on the
+              // button while it exists, otherwise land on the last new row.
+              const nextMore = document.getElementById('btn-load-more-videos');
+              if (nextMore) { nextMore.focus({ preventScroll: true }); return; }
+              const rows = list.querySelectorAll('button');
+              if (rows.length) rows[rows.length - 1].focus({ preventScroll: true });
+            });
+            footer.appendChild(more);
+          }
+          // Sibling of #video-list so list-scoped row queries stay row-only.
+          list.parentNode.insertBefore(footer, list.nextSibling);
+        }
       }
 
       function renderVideoMeta() {
@@ -2926,6 +3016,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         });
 
         const filtered = videoFilteredCatalog();
+
+        // Perceived-speed warm-up: start the IFrame API download as soon as the
+        // Videos view is rendered, so the click-time path finds it already in
+        // flight (or resolved) instead of beginning the fetch. Fire-and-forget,
+        // at most once, and NEVER on file:// — the suite asserts zero API loads
+        // there, and the file:// player must stay fully disabled.
+        if (!ytApiWarmed && videosIsPlayableOrigin()) {
+          ytApiWarmed = true;
+          loadYouTubeApi().catch(() => {});
+        }
 
         // A selection survives only while it is still in the catalog and still
         // matches the active filter; otherwise it is cleared (never faked).
@@ -3123,6 +3223,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       document.querySelectorAll('.video-filter-btn').forEach(btn => btn.addEventListener('click', () => {
         videoFilterHsk = btn.getAttribute('data-vhsk');
+        videoListVisible = 6;
         renderVideosView();
       }));
       const btnMarkWatched = document.getElementById('btn-mark-watched');
