@@ -7,7 +7,10 @@
     "test:phase2": "node tests/verify-phase2-live.mjs",
     "test:video-contract": "node tests/verify-video-contract.mjs",
     "test:video-runtime": "node tests/verify-video-runtime.mjs",
+    "test:ai-contract": "node tests/verify-ai-contract.mjs",
+    "test:ai-runtime": "node tests/verify-ai-runtime.mjs",
     "test:phase3-browser": "node tests/verify-phase3-browser.mjs",
+    "test:phase4-browser": "node tests/verify-phase4-browser.mjs",
     "test:phase3-live": "node tests/verify-phase3-live.mjs"
   },
   "devDependencies": {

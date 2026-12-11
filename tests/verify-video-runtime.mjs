@@ -1215,6 +1215,30 @@ await test('explicit refresh updates metadata only', async () => {
   assert.equal(row.transcript_source, 'manual-review');
 });
 
+await test('scheduled due-soon refresh selects published rows at 28 days, oldest first', async () => {
+  setEnv();
+  const dueId = 'dQw4w9WgXcQ';
+  const recentId = 'oXsGIcz3LOA';
+  const reviewId = 'cHKQDMi-Cz0';
+  const day = 24 * 60 * 60 * 1000;
+  const db = createDb([
+    rowFrom({ youtube_id: dueId, id: 'yt_' + dueId, last_refreshed_at: new Date(Date.now() - 28 * day).toISOString() }),
+    rowFrom({ youtube_id: recentId, id: 'yt_' + recentId, last_refreshed_at: new Date(Date.now() - 27 * day).toISOString() }),
+    rowFrom({ youtube_id: reviewId, id: 'yt_' + reviewId, status: 'review', hsk_level: null, transcript: [], transcript_source: null, last_refreshed_at: new Date(Date.now() - 60 * day).toISOString() }),
+  ]);
+  db.setYouTube(new Map(), new Map([[dueId, ytItem({ id: dueId })]]));
+  installFetch(db);
+  const res = await call({ action: 'refresh', due_soon: true });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: true, action: 'refresh', refreshed: 1, rejected: 0 });
+  const refreshQuery = db.log.requests.find((entry) => entry.includes('last_refreshed_at=lte.'));
+  assert.ok(refreshQuery, 'due-soon cutoff query was made');
+  const cutoff = Date.parse(decodeURIComponent(refreshQuery.split('last_refreshed_at=lte.')[1].split('&')[0]));
+  assert.ok(Math.abs(cutoff - (Date.now() - 28 * day)) < 5000);
+  assert.equal(db.rows.get(recentId).title, 'Old title');
+  assert.equal(db.rows.get(reviewId).status, 'review');
+});
+
 await test('refresh rejects an inaccessible published row, preserving provenance', async () => {
   setEnv();
   const id = 'dQw4w9WgXcQ';

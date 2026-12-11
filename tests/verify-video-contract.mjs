@@ -964,6 +964,15 @@ test('refresh request defaults to a bounded stale sweep', () => {
   assert.equal(ok.keys.length, 0);
 });
 
+test('refresh request accepts scheduled due-soon sweep and rejects malformed flags', () => {
+  const due = validateRefreshRequest({ due_soon: true, limit: 50 });
+  assert.equal(due.valid, true);
+  assert.equal(due.stale, true);
+  assert.equal(due.keys.length, 0);
+  assert.equal(validateRefreshRequest({ due_soon: 'yes' }).reason, 'bad_due_soon');
+  assert.equal(validateRefreshRequest({ due_soon: 1 }).reason, 'bad_due_soon');
+});
+
 test('refresh request caps limit at 50 and rejects bad values', () => {
   assert.equal(validateRefreshRequest({ limit: 51 }).reason, 'bad_limit');
   assert.equal(validateRefreshRequest({ limit: 0 }).reason, 'bad_limit');
@@ -1246,12 +1255,17 @@ test('function imports the canonical contract via ./contract.mjs', () => {
   assert.match(FN, /import\s*\{[\s\S]*\}\s*from '\.\/contract\.mjs'/);
 });
 
-test('config disables verify_jwt only for video-ingest', () => {
-  assert.match(CONFIG, /\[functions\.video-ingest\]/);
-  assert.match(CONFIG, /verify_jwt = false/);
-  // No other function sections are declared in the Phase 3 config.
+test('config disables gateway JWT only for the two self-authenticating functions', () => {
   const sections = CONFIG.match(/^\[functions\.[^\]]+\]/gm) ?? [];
-  assert.deepEqual(sections, ['[functions.video-ingest]']);
+  assert.deepEqual(sections, ['[functions.video-ingest]', '[functions.ai-generate]']);
+  for (const name of ['video-ingest', 'ai-generate']) {
+    assert.match(
+      CONFIG,
+      new RegExp(`\\[functions\\.${name}\\]\\s*verify_jwt = false`),
+      `${name} performs its own caller authentication`,
+    );
+  }
+  // All other functions retain Supabase's secure gateway default.
   assert.equal(/verify_jwt\s*=\s*true/.test(CONFIG), false);
 });
 

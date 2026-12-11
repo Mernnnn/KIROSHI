@@ -112,6 +112,36 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     .rotate-y-180 {
       transform: rotateY(180deg);
     }
+    /* Flip-card geometry, declared here instead of relying on a Tailwind
+       arbitrary utility. Both faces used to be `absolute inset-0`, so the card
+       had no intrinsic height: with `min-h-[300px]` missing (a stubbed CDN
+       build, a purge miss) the card collapsed, the faces kept a full-width box,
+       and their content spilled down over the study buttons and the AI panel —
+       the click on GENERATE landed on an invisible face, not the button.
+
+       The card is now a grid and both faces are grid items in the SAME cell (the
+       markup no longer marks them `absolute`), so the card is always exactly as
+       tall as its taller face and nothing can overflow it. */
+    #fc-card {
+      display: grid;
+      /* One explicit track: its intrinsic size is the taller face, and the
+         track absorbs any extra height from min-height, so both faces stretch
+         to the full card instead of leaving a short bordered box. */
+      grid-template-rows: 1fr;
+      position: relative;
+      min-height: 300px;
+    }
+    #fc-face-front,
+    #fc-face-back {
+      position: relative;
+      grid-area: 1 / 1;
+    }
+    /* The face turned away must not swallow clicks meant for the card (flip) or
+       for the controls underneath it. The visible face keeps its own buttons
+       (PLAY AUDIO) interactive. */
+    .backface-hidden[aria-hidden="true"] {
+      pointer-events: none;
+    }
     /* The official YouTube player must fill its aspect-video shell. */
     #yt-player-mount {
       position: absolute;
@@ -437,7 +467,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
             <div class="w-full max-w-xl perspective-1000">
               <div id="fc-card" role="button" tabindex="0" aria-label="Flip flashcard" class="relative w-full min-h-[300px] preserve-3d transition-transform duration-flip cursor-pointer">
-                <div class="absolute inset-0 backface-hidden bg-paper text-ink border border-ink p-xl flex flex-col justify-between">
+                <div id="fc-face-front" class="backface-hidden bg-paper text-ink border border-ink p-xl flex flex-col justify-between">
                   <div class="flex items-center justify-between border-b border-ink pb-sm">
                     <span id="fc-front-hsk" class="font-label text-label-sm uppercase">HSK-01</span>
                     <span class="font-label text-label-sm uppercase opacity-60">CLICK TO FLIP</span>
@@ -450,7 +480,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                     <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
                   </div>
                 </div>
-                <div class="absolute inset-0 backface-hidden rotate-y-180 bg-ink text-paper border border-ink p-xl flex flex-col justify-between">
+                <div id="fc-face-back" aria-hidden="true" class="backface-hidden rotate-y-180 bg-ink text-paper border border-ink p-xl flex flex-col justify-between">
                   <div class="flex items-center justify-between border-b border-paper/30 pb-sm">
                     <span id="fc-back-pinyin" class="font-label text-label-lg uppercase">xué xí</span>
                     <button type="button" id="fc-play-audio" class="px-sm py-xs bg-paper text-ink font-label text-label-sm uppercase hover:bg-signal hover:text-paper transition-colors duration-snap cursor-pointer">PLAY AUDIO</button>
@@ -471,6 +501,19 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <button type="button" id="fc-btn-again" class="px-md py-md bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">STILL LEARNING</button>
               <button type="button" id="fc-btn-flip" class="px-md py-md bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">FLIP CARD</button>
               <button type="button" id="fc-btn-master" class="px-md py-md bg-ink text-paper border border-ink font-label text-label-sm uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">MARK MASTERED</button>
+            </div>
+
+            <div class="w-full max-w-xl border border-ink bg-paper text-ink">
+              <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
+                <span class="font-label text-label-sm uppercase">AI EXAMPLE SENTENCE</span>
+                <button type="button" id="fc-ai-btn" class="px-sm py-xs border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GENERATE</button>
+              </div>
+              <div class="px-md py-md flex flex-col gap-xs">
+                <p id="fc-ai-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed">USING SAVED EXAMPLE</p>
+                <p id="fc-ai-hanzi" class="hanzi-font text-title-md text-ink hidden"></p>
+                <p id="fc-ai-pinyin" class="font-label text-label-md uppercase text-ink hidden"></p>
+                <p id="fc-ai-en" class="font-body text-body-md text-ink opacity-80 hidden"></p>
+              </div>
             </div>
             </div>
           </div>
@@ -498,9 +541,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                 <button type="submit" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">CHECK</button>
               </form>
               <div id="cloze-feedback" class="hidden p-md border border-ink font-label text-label-sm uppercase"></div>
-              <div class="flex items-center justify-between pt-sm border-t border-ink">
+              <p id="cloze-ai-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed">USING SAVED SENTENCE</p>
+              <div class="flex flex-wrap items-center justify-between gap-sm pt-sm border-t border-ink">
                 <button type="button" id="cloze-reveal-btn" class="font-label text-label-sm uppercase underline cursor-pointer">REVEAL ANSWER</button>
-                <button type="button" id="cloze-next-btn" class="px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">NEXT →</button>
+                <div class="flex flex-wrap items-center gap-sm">
+                  <button type="button" id="cloze-ai-btn" class="px-md py-sm border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GENERATE CLOZE</button>
+                  <button type="button" id="cloze-next-btn" class="px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">NEXT →</button>
+                </div>
               </div>
             </div>
             </div>
@@ -554,7 +601,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-lg">
             <aside class="lg:col-span-4 flex flex-col gap-sm border border-ink p-md">
-              <span class="font-label text-label-sm uppercase border-b border-ink pb-sm mb-xs">STORIES (HSK 1—6)</span>
+              <div class="flex items-center justify-between gap-sm border-b border-ink pb-sm mb-xs">
+                <span class="font-label text-label-sm uppercase">STORIES (HSK 1—6)</span>
+              </div>
+              <button type="button" id="reader-ai-btn" class="w-full text-left px-sm py-xs border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GENERATE PASSAGE</button>
+              <div id="reader-ai-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed"></div>
               <div id="reading-story-list" class="flex flex-col gap-sm"></div>
             </aside>
 
@@ -1753,6 +1804,25 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         const fcCard = document.getElementById('fc-card');
         if (flashcardFlipped) fcCard.classList.add('rotate-y-180');
         else fcCard.classList.remove('rotate-y-180');
+        // Keep the flipped-away face inert: it shares the card's single grid cell,
+        // so without this it would sit on top of the visible face and absorb
+        // clicks meant for the card (flip) or the controls below. `inert` also
+        // removes it from the tab order; the stylesheet adds pointer-events:none.
+        // Only the hidden face carries aria-hidden, so the accessibility tree
+        // matches what is on screen.
+        const frontFace = document.getElementById('fc-face-front');
+        const backFace = document.getElementById('fc-face-back');
+        if (frontFace) {
+          if (flashcardFlipped) frontFace.setAttribute('aria-hidden', 'true');
+          else frontFace.removeAttribute('aria-hidden');
+          frontFace.inert = flashcardFlipped;
+        }
+        if (backFace) {
+          if (flashcardFlipped) backFace.removeAttribute('aria-hidden');
+          else backFace.setAttribute('aria-hidden', 'true');
+          backFace.inert = !flashcardFlipped;
+        }
+        renderSentenceAi(w);
       }
 
       function renderCloze() {
@@ -1768,7 +1838,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         // its own blank gives the answer away. Remote CC-CEDICT entries carry
         // no example sentence, so the prompt degrades to a bare blank and the
         // hint (meaning + pinyin) carries the identifying detail.
-        document.getElementById('cloze-sentence').textContent = w.cloze || '[ ___ ]';
+        // AI cloze is used only when it has been validated for THIS word and
+        // still masks the current saved word's target. The answer check below
+        // always uses the saved word, never the AI item.
+        const aiCloze = aiState.cloze;
+        let promptText = w.cloze || '[ ___ ]';
+        if (aiCloze.status === 'ready' && aiCloze.item && aiCloze.wordId === w.id) {
+          const masked = aiMaskCloze(aiCloze.item.cloze, w.hanzi);
+          if (masked) promptText = masked;
+        }
+        document.getElementById('cloze-sentence').textContent = promptText;
         document.getElementById('cloze-hint').textContent = `Hint: ${w.meaning} (${w.pinyin})`;
         document.getElementById('cloze-score').textContent = 'SCORE: ' + clozeScore;
         document.getElementById('cloze-input').value = '';
@@ -1777,6 +1856,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         fbk.classList.remove('border-signal', 'text-signal');
         fbk.classList.add('border-ink');
         fbk.textContent = '';
+        renderClozeAi(w);
       }
 
       function renderAudioQuiz() {
@@ -1839,13 +1919,25 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         });
       }
 
+      function storyIsRead(id) {
+        if (generatedReadIds.has(id)) return true;
+        return state.readStoryIds.includes(id);
+      }
+
+      function storyHanzi(story) {
+        if (story.generated) {
+          return story.sentences.map(function (g) { return g.text; }).join('');
+        }
+        return story.tokens.map(function (t) { return t.hanzi; }).join('');
+      }
+
       function renderReadingView() {
         document.getElementById('pinyin-toggle-label').textContent = 'PINYIN: ' + (state.pinyinOn ? 'ON' : 'OFF');
         const list = document.getElementById('reading-story-list');
-        list.innerHTML = '';
-        STORIES.forEach(s => {
+        list.textContent = '';
+        allStories().forEach(s => {
           const isActive = s.id === activeStoryId;
-          const isRead = state.readStoryIds.includes(s.id);
+          const isRead = storyIsRead(s.id);
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = `w-full text-left p-md border transition-colors duration-snap cursor-pointer flex flex-col gap-xs ${isActive ? 'bg-ink text-paper border-ink' : 'bg-paper text-ink border-ink hover:bg-ink hover:text-paper'}`;
@@ -1857,20 +1949,33 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <span class="hanzi-font text-title-md">${esc(s.title)}</span>
           `;
           btn.addEventListener('click', () => {
+            // Selecting another story abandons any in-flight passage request so
+            // a late response can never hijack the reader.
+            if (aiState.passage.status === 'loading') {
+              aiState.passage.seq += 1;
+              aiState.passage.status = 'idle';
+            }
             activeStoryId = s.id;
             renderReadingView();
           });
           list.appendChild(btn);
         });
 
-        const story = STORIES.find(s => s.id === activeStoryId) || STORIES[0];
+        renderPassageAi();
+
+        const story = activeStory();
+        if (!story) return;
         document.getElementById('reader-hsk-tag').textContent = `HSK-0${story.hsk} // STORY`;
         document.getElementById('reader-title').textContent = story.title;
         document.getElementById('reader-english').textContent = story.english;
-        document.getElementById('btn-mark-read').textContent = state.readStoryIds.includes(story.id) ? 'COMPLETED ✓' : 'MARK STORY READ';
+        document.getElementById('btn-mark-read').textContent = storyIsRead(story.id) ? 'COMPLETED ✓' : 'MARK STORY READ';
 
         const bodyEl = document.getElementById('reader-body');
-        bodyEl.innerHTML = '';
+        bodyEl.textContent = '';
+        if (story.generated) {
+          renderGeneratedStoryBody(story, bodyEl);
+          return;
+        }
         story.tokens.forEach(tok => {
           if (!tok.pinyin) {
             const punct = document.createElement('span');
@@ -3329,6 +3434,684 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         loadMore: () => videoFeedLoadMore()
       };
 
+      // ============================================================
+      // PHASE 4 — AI GENERATION (sentence / cloze / passage)
+      // End-user calls to the ai-generate Edge Function. Every response is
+      // treated as untrusted until it passes the same strict client rules as
+      // the server contract. No provider key ever exists in this file.
+      // ============================================================
+      const AI_FUNCTION_PATH = '/functions/v1/ai-generate';
+      const AI_MAX_REQUEST_BYTES = 2048;
+      const AI_MAX_RESPONSE_CHARS = 65536;
+      const AI_TIMEOUT_MS = 20000;
+      const AI_MAX_TEXT_CHARS = 400;
+      // Han ranges and punctuation allowances mirror contract.mjs exactly.
+      const AI_HAN_SOURCE = '\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff';
+      const AI_HAN_RE = new RegExp('[' + AI_HAN_SOURCE + ']');
+      const AI_HAN_GLOBAL_RE = new RegExp('[' + AI_HAN_SOURCE + ']', 'g');
+      const AI_ALLOWED_CHAR_RE = new RegExp('^[\\u3000-\\u303f' + AI_HAN_SOURCE + '\\uff00-\\uffef\\s]*$');
+      const AI_NON_CHINESE_RE = /[A-Za-z0-9\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/;
+      const AI_TONE_RE = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/;
+      const AI_NEUTRAL_SYLLABLE_RE = /^[a-zü]+$/;
+      const AI_SENTENCE_SPLIT_RE = /[。！？!?…\n]+/;
+      const AI_CAP_MESSAGE = 'AI DAILY LIMIT REACHED — USING SAVED CONTENT';
+      const AI_ERROR_MESSAGE = 'AI UNAVAILABLE — USING SAVED CONTENT';
+
+      // Per-task UI state. Items live in memory only; nothing is persisted and
+      // the static deck/story data is never mutated by generated content.
+      // `settled` counts applied responses (success or failure) so a caller can
+      // tell a fresh result from the previous one by value instead of by timing.
+      const aiState = {
+        sentence: { status: 'idle', seq: 0, settled: 0, wordId: null, hskLevel: 0, item: null, error: '' },
+        cloze: { status: 'idle', seq: 0, settled: 0, wordId: null, hskLevel: 0, item: null, error: '' },
+        passage: { status: 'idle', seq: 0, settled: 0, storyId: null, hskLevel: 0, error: '' }
+      };
+      // Session-only generated stories and their read markers. Never written to
+      // localStorage and never added to state.readStoryIds.
+      const GENERATED_STORIES = [];
+      const generatedReadIds = new Set();
+      let generatedStorySeq = 0;
+
+      function aiText(value) {
+        return typeof value === 'string' ? value.trim() : '';
+      }
+
+      function aiHanCount(value) {
+        return (value.match(AI_HAN_GLOBAL_RE) || []).length;
+      }
+
+      function aiSentenceBand(task, hskLevel) {
+        if (task === 'passage') return [80, 200];
+        return hskLevel <= 3 ? [8, 15] : [12, 25];
+      }
+
+      function aiIsChineseOnly(value) {
+        if (typeof value !== 'string' || value === '') return false;
+        if (AI_NON_CHINESE_RE.test(value)) return false;
+        return AI_ALLOWED_CHAR_RE.test(value) && AI_HAN_RE.test(value);
+      }
+
+      function aiIsPinyinToned(value) {
+        if (typeof value !== 'string') return false;
+        const pinyin = value.trim();
+        if (pinyin === '') return false;
+        if (AI_TONE_RE.test(pinyin)) return true;
+        return AI_NEUTRAL_SYLLABLE_RE.test(pinyin);
+      }
+
+      function aiCountSentences(value) {
+        if (typeof value !== 'string') return 0;
+        return value.split(AI_SENTENCE_SPLIT_RE).filter((part) => part.trim() !== '').length;
+      }
+
+      function aiCountOccurrences(haystack, needle) {
+        if (!haystack || !needle) return 0;
+        let count = 0;
+        let idx = haystack.indexOf(needle);
+        while (idx !== -1) {
+          count += 1;
+          idx = haystack.indexOf(needle, idx + needle.length);
+        }
+        return count;
+      }
+
+      function aiValidatePinyin(value) {
+        const pinyin = aiText(value);
+        if (pinyin === '') return { ok: false, reason: 'pinyin_missing' };
+        if (pinyin.length > AI_MAX_TEXT_CHARS) return { ok: false, reason: 'pinyin_too_long' };
+        if (!aiIsPinyinToned(pinyin)) return { ok: false, reason: 'pinyin_not_toned' };
+        return { ok: true, value: pinyin };
+      }
+
+      function aiValidateEnglish(value) {
+        const en = aiText(value);
+        if (en === '') return { ok: false, reason: 'meaning_missing' };
+        if (en.length > AI_MAX_TEXT_CHARS) return { ok: false, reason: 'meaning_too_long' };
+        return { ok: true, value: en };
+      }
+
+      // Client-side mirror of contract.validateAiOutput. Returns
+      // { ok:true, item } or { ok:false, reason } with a bounded reason code.
+      function aiValidateItem(task, hskLevel, parsed, targetHanzi) {
+        if (task !== 'sentence' && task !== 'cloze' && task !== 'passage') {
+          return { ok: false, reason: 'bad_task' };
+        }
+        if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > 6) {
+          return { ok: false, reason: 'bad_hsk_level' };
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return { ok: false, reason: 'not_object' };
+        }
+        const band = aiSentenceBand(task, hskLevel);
+        const hanzi = aiText(parsed.hanzi);
+        if (hanzi === '') return { ok: false, reason: 'hanzi_missing' };
+        if (hanzi.length > AI_MAX_TEXT_CHARS) return { ok: false, reason: 'hanzi_too_long' };
+        if (!aiIsChineseOnly(hanzi)) return { ok: false, reason: 'hanzi_not_chinese' };
+        const count = aiHanCount(hanzi);
+        if (count < band[0] || count > band[1]) return { ok: false, reason: 'length_out_of_band' };
+
+        if (task === 'passage') {
+          const title = aiText(parsed.title);
+          if (title === '' || title.length > 60) return { ok: false, reason: 'title_missing' };
+          if (!aiIsChineseOnly(title)) return { ok: false, reason: 'title_not_chinese' };
+          const en = aiValidateEnglish(parsed.en);
+          if (!en.ok) return { ok: false, reason: en.reason };
+          const lines = parsed.pinyin_lines;
+          if (!Array.isArray(lines) || lines.length === 0) {
+            return { ok: false, reason: 'pinyin_lines_missing' };
+          }
+          if (lines.length !== aiCountSentences(hanzi)) {
+            return { ok: false, reason: 'pinyin_lines_mismatch' };
+          }
+          const pinyinLines = [];
+          for (let i = 0; i < lines.length; i++) {
+            const pinyin = aiValidatePinyin(lines[i]);
+            if (!pinyin.ok) return { ok: false, reason: pinyin.reason };
+            pinyinLines.push(pinyin.value);
+          }
+          return { ok: true, item: { title: title, hanzi: hanzi, pinyin_lines: pinyinLines, en: en.value } };
+        }
+
+        const pinyin = aiValidatePinyin(parsed.pinyin);
+        if (!pinyin.ok) return { ok: false, reason: pinyin.reason };
+        const meaning = aiValidateEnglish(parsed.meaning);
+        if (!meaning.ok) return { ok: false, reason: meaning.reason };
+        const cloze = aiText(parsed.cloze);
+        if (cloze === '') return { ok: false, reason: 'cloze_missing' };
+        if (!aiIsChineseOnly(cloze)) return { ok: false, reason: 'cloze_not_chinese' };
+        const target = typeof targetHanzi === 'string' ? targetHanzi.trim() : '';
+        if (target !== '') {
+          // The UI masks exactly one occurrence, so the target must appear
+          // exactly once in BOTH fields. Mirrors contract.validateAiOutput.
+          if (!hanzi.includes(target)) return { ok: false, reason: 'missing_target' };
+          if (aiCountOccurrences(hanzi, target) !== 1) {
+            return { ok: false, reason: 'target_repeated' };
+          }
+          if (!cloze.includes(target)) return { ok: false, reason: 'cloze_missing_target' };
+          if (aiCountOccurrences(cloze, target) !== 1) {
+            return { ok: false, reason: 'cloze_target_count' };
+          }
+        }
+        const item = { hanzi: hanzi, pinyin: pinyin.value, meaning: meaning.value, cloze: cloze };
+        if (typeof parsed.en === 'string' && parsed.en.trim() !== '') item.en = parsed.en.trim();
+        return { ok: true, item: item };
+      }
+
+      // Shared fetch helper. Uses fetch (not functions.invoke) so the anonymous
+      // publishable key is never treated as a user JWT: Authorization is sent
+      // only with a real current session access token.
+      async function aiGenerate(request) {
+        if (!request || typeof request !== 'object') {
+          return { ok: false, error: 'bad_request' };
+        }
+        let bodyText;
+        try {
+          bodyText = JSON.stringify(request);
+        } catch (e) {
+          return { ok: false, error: 'bad_request' };
+        }
+        let bodyBytes = 0;
+        try {
+          bodyBytes = new TextEncoder().encode(bodyText).length;
+        } catch (e) {
+          bodyBytes = bodyText.length;
+        }
+        if (bodyBytes > AI_MAX_REQUEST_BYTES) {
+          return { ok: false, error: 'request_too_large' };
+        }
+
+        // Identity: a real current user's access token is the ONLY thing ever
+        // sent as Authorization. The publishable key is never used as a bearer.
+        // Anonymous callers omit it entirely; missing/failing sessions degrade
+        // safely to anonymous.
+        let accessToken = null;
+        try {
+          await Promise.resolve(window.__kiroshiSupabaseReady).catch(function () { return null; });
+          const sync = window.__kiroshiSync;
+          const signedIn = sync && typeof sync.getUser === 'function' ? sync.getUser() : null;
+          const client = signedIn ? activeSupabaseClient() : null;
+          if (client && client.auth && typeof client.auth.getSession === 'function') {
+            const sessionRes = await Promise.resolve(client.auth.getSession()).catch(function () { return null; });
+            const session = sessionRes && sessionRes.data ? sessionRes.data.session : null;
+            const token = session && typeof session.access_token === 'string' ? session.access_token : '';
+            if (token && token !== SUPABASE_KEY && token.indexOf('sb_') !== 0) accessToken = token;
+          }
+        } catch (e) {
+          accessToken = null;
+        }
+
+        const headers = { apikey: SUPABASE_KEY, 'content-type': 'application/json' };
+        if (accessToken) headers.authorization = 'Bearer ' + accessToken;
+
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        let timer = null;
+        if (controller) timer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, AI_TIMEOUT_MS);
+        let res = null;
+        try {
+          res = await fetch(SUPABASE_URL + AI_FUNCTION_PATH, {
+            method: 'POST',
+            headers: headers,
+            body: bodyText,
+            signal: controller ? controller.signal : undefined
+          });
+        } catch (e) {
+          return { ok: false, error: 'network' };
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+
+        let text = '';
+        try {
+          text = await res.text();
+        } catch (e) {
+          return { ok: false, error: 'network' };
+        }
+        if (typeof text !== 'string' || text.length > AI_MAX_RESPONSE_CHARS) {
+          return { ok: false, error: 'bad_response' };
+        }
+        let payload = null;
+        try {
+          payload = JSON.parse(text);
+        } catch (e) {
+          return { ok: false, error: 'bad_response' };
+        }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+          return { ok: false, error: 'bad_response' };
+        }
+        if (payload.ok !== true) {
+          const code = typeof payload.error === 'string' && payload.error ? payload.error : 'generation_failed';
+          return { ok: false, error: code };
+        }
+        const target = request.task === 'passage' ? null : request.hanzi;
+        const verdict = aiValidateItem(request.task, request.hsk_level, payload.item, target);
+        if (!verdict.ok) return { ok: false, error: 'bad_item', reason: verdict.reason };
+        return { ok: true, item: verdict.item, cached: payload.cached === true };
+      }
+
+      function aiStatusMessage(task, verb) {
+        const st = aiState[task];
+        if (st.status === 'cap') return AI_CAP_MESSAGE;
+        if (st.status === 'error') return AI_ERROR_MESSAGE;
+        return 'USING SAVED ' + verb;
+      }
+
+      function aiErrorKind(error) {
+        return error === 'cap_reached' ? 'cap' : 'error';
+      }
+
+      function aiSetButton(btn, disabled, label) {
+        if (!btn) return;
+        btn.disabled = !!disabled;
+        btn.textContent = label;
+      }
+
+      // ---- sentence task (flashcard panel) ----
+
+      function aiFlashcardWord() {
+        const words = getSavedWords();
+        if (!words.length) return null;
+        const idx = ((flashcardIndex % words.length) + words.length) % words.length;
+        return { word: words[idx], words: words };
+      }
+
+      function renderSentenceAi(w) {
+        const st = aiState.sentence;
+        const btn = document.getElementById('fc-ai-btn');
+        const hanziEl = document.getElementById('fc-ai-hanzi');
+        const pinyinEl = document.getElementById('fc-ai-pinyin');
+        const enEl = document.getElementById('fc-ai-en');
+        const statusEl = document.getElementById('fc-ai-status');
+        if (!statusEl) return;
+
+        if (!w) {
+          if (hanziEl) hanziEl.classList.add('hidden');
+          if (pinyinEl) pinyinEl.classList.add('hidden');
+          if (enEl) enEl.classList.add('hidden');
+          statusEl.textContent = 'USING SAVED EXAMPLE';
+          aiSetButton(btn, false, 'GENERATE');
+          return;
+        }
+
+        // A different card invalidates any in-flight sentence for the old word.
+        if (st.wordId !== w.id) {
+          st.seq += 1;
+          st.status = 'idle';
+          st.item = null;
+          st.error = '';
+          st.wordId = w.id;
+        }
+
+        const showItem = st.status === 'ready' && st.item && st.wordId === w.id;
+        if (showItem) {
+          if (hanziEl) { hanziEl.textContent = st.item.hanzi; hanziEl.classList.remove('hidden'); }
+          if (pinyinEl) { pinyinEl.textContent = st.item.pinyin; pinyinEl.classList.remove('hidden'); }
+          if (enEl) { enEl.textContent = st.item.en || st.item.meaning; enEl.classList.remove('hidden'); }
+          statusEl.textContent = 'AI EXAMPLE // ' + hskTag(st.hskLevel);
+          aiSetButton(btn, false, 'GENERATE');
+          return;
+        }
+        if (hanziEl) hanziEl.classList.add('hidden');
+        if (pinyinEl) pinyinEl.classList.add('hidden');
+        if (enEl) enEl.classList.add('hidden');
+        if (st.status === 'loading' && st.wordId === w.id) {
+          statusEl.textContent = 'GENERATING EXAMPLE…';
+          aiSetButton(btn, true, 'LOADING…');
+          return;
+        }
+        statusEl.textContent = aiStatusMessage('sentence', 'EXAMPLE');
+        aiSetButton(btn, false, 'GENERATE');
+      }
+
+      async function aiGenerateSentence() {
+        const current = aiFlashcardWord();
+        if (!current) return;
+        const w = current.word;
+        const hsk = clampHsk(w.hsk || state.hskLevel);
+        const st = aiState.sentence;
+        const seq = ++st.seq;
+        st.status = 'loading';
+        st.wordId = w.id;
+        st.hskLevel = hsk;
+        st.item = null;
+        st.error = '';
+        renderSentenceAi(w);
+
+        const res = await aiGenerate({
+          task: 'sentence',
+          hsk_level: hsk,
+          word_id: w.id,
+          hanzi: w.hanzi,
+          pinyin: w.pinyin || '',
+          meaning: w.meaning || ''
+        });
+        if (seq !== st.seq) return;
+        if (res.ok) {
+          st.status = 'ready';
+          st.item = res.item;
+        } else {
+          st.status = aiErrorKind(res.error);
+          st.error = res.error;
+        }
+        st.settled += 1;
+        const again = aiFlashcardWord();
+        if (again && again.word.id === w.id) renderSentenceAi(again.word);
+      }
+
+      // ---- cloze task (cloze panel) ----
+
+      function aiClozeWord() {
+        const words = getSavedWords();
+        if (!words.length) return null;
+        const idx = ((clozeIndex % words.length) + words.length) % words.length;
+        return words[idx];
+      }
+
+      function aiMaskCloze(text, target) {
+        if (!text || !target) return null;
+        const idx = text.indexOf(target);
+        if (idx === -1) return null;
+        return text.slice(0, idx) + '[ ___ ]' + text.slice(idx + target.length);
+      }
+
+      function renderClozeAi(w) {
+        const st = aiState.cloze;
+        const statusEl = document.getElementById('cloze-ai-status');
+        const btn = document.getElementById('cloze-ai-btn');
+        if (!statusEl) return;
+        if (!w) {
+          statusEl.textContent = 'USING SAVED SENTENCE';
+          aiSetButton(btn, false, 'GENERATE CLOZE');
+          return;
+        }
+        if (st.wordId !== w.id) {
+          st.seq += 1;
+          st.status = 'idle';
+          st.item = null;
+          st.error = '';
+          st.wordId = w.id;
+        }
+        if (st.status === 'ready' && st.item && st.wordId === w.id) {
+          statusEl.textContent = 'AI CLOZE // ' + hskTag(st.hskLevel);
+          aiSetButton(btn, false, 'GENERATE CLOZE');
+          return;
+        }
+        if (st.status === 'loading' && st.wordId === w.id) {
+          statusEl.textContent = 'GENERATING CLOZE…';
+          aiSetButton(btn, true, 'LOADING…');
+          return;
+        }
+        statusEl.textContent = aiStatusMessage('cloze', 'SENTENCE');
+        aiSetButton(btn, false, 'GENERATE CLOZE');
+      }
+
+      async function aiGenerateCloze() {
+        const w = aiClozeWord();
+        if (!w) return;
+        const hsk = clampHsk(w.hsk || state.hskLevel);
+        const st = aiState.cloze;
+        const seq = ++st.seq;
+        st.status = 'loading';
+        st.wordId = w.id;
+        st.hskLevel = hsk;
+        st.item = null;
+        st.error = '';
+        renderCloze();
+
+        const res = await aiGenerate({
+          task: 'cloze',
+          hsk_level: hsk,
+          word_id: w.id,
+          hanzi: w.hanzi,
+          pinyin: w.pinyin || '',
+          meaning: w.meaning || ''
+        });
+        if (seq !== st.seq) return;
+        if (res.ok) {
+          st.status = 'ready';
+          st.item = res.item;
+        } else {
+          st.status = aiErrorKind(res.error);
+          st.error = res.error;
+        }
+        st.settled += 1;
+        renderCloze();
+      }
+
+      // ---- passage task (reading panel) ----
+
+      function allStories() {
+        return STORIES.concat(GENERATED_STORIES);
+      }
+
+      function activeStory() {
+        const all = allStories();
+        return all.find(function (s) { return s.id === activeStoryId; }) || all[0] || null;
+      }
+
+      function aiStoryTopic(story) {
+        const raw = story && typeof story.title === 'string' ? story.title.trim() : '';
+        const topic = raw ? raw.slice(0, 60) : '日常生活';
+        return topic || '日常生活';
+      }
+
+      // Split a generated passage into sentences, keeping their CJK punctuation.
+      // Mirrors aiCountSentences closely enough that a length mismatch is
+      // detectable and treated as unusable rather than misaligned.
+      function aiSplitPassageSentences(text) {
+        const enders = '。！？!?…';
+        const out = [];
+        let cur = '';
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (ch === '\n') {
+            if (cur.trim()) out.push(cur.trim());
+            cur = '';
+            continue;
+          }
+          cur += ch;
+          if (enders.indexOf(ch) !== -1) {
+            while (i + 1 < text.length && enders.indexOf(text[i + 1]) !== -1) {
+              cur += text[++i];
+            }
+            if (cur.trim()) out.push(cur.trim());
+            cur = '';
+          }
+        }
+        if (cur.trim()) out.push(cur.trim());
+        return out;
+      }
+
+      function aiTokenizeGenerated(zh) {
+        // Longest-match segmentation against the curated DICTIONARY only. A
+        // definition/pinyin is attached only when the word actually exists
+        // there; nothing is invented for other characters.
+        const words = Array.from(new Set(DICTIONARY.map(function (d) { return d.hanzi; })))
+          .filter(function (w) { return w.length > 1; })
+          .sort(function (a, b) { return b.length - a.length; });
+        const tokens = [];
+        let i = 0;
+        while (i < zh.length) {
+          let matched = null;
+          for (let k = 0; k < words.length; k++) {
+            if (zh.startsWith(words[k], i)) { matched = words[k]; break; }
+          }
+          if (matched) {
+            const def = DICTIONARY.find(function (d) { return d.hanzi === matched; });
+            tokens.push({
+              hanzi: matched,
+              pinyin: def ? def.pinyin : '',
+              hsk: def && def.hsk ? def.hsk : null,
+              meaning: def ? def.meaning : ''
+            });
+            i += matched.length;
+          } else {
+            tokens.push({ hanzi: zh[i], pinyin: '', hsk: null, meaning: '' });
+            i += 1;
+          }
+        }
+        return tokens;
+      }
+
+      function aiBuildGeneratedStory(item, hskLevel) {
+        const sentences = aiSplitPassageSentences(item.hanzi);
+        if (sentences.length !== item.pinyin_lines.length || sentences.length === 0) return null;
+        const groups = sentences.map(function (sentence) {
+          return { text: sentence, tokens: aiTokenizeGenerated(sentence) };
+        });
+        generatedStorySeq += 1;
+        return {
+          id: 'gen_' + generatedStorySeq,
+          hsk: hskLevel,
+          title: item.title,
+          english: item.en,
+          generated: true,
+          sentences: groups,
+          pinyinLines: item.pinyin_lines.slice()
+        };
+      }
+
+      function renderGeneratedStoryBody(story, bodyEl) {
+        story.sentences.forEach(function (group, idx) {
+          const wrap = document.createElement('div');
+          wrap.className = 'w-full flex flex-wrap items-end gap-x-md gap-y-md border-b border-ink pb-md';
+          const pinyinLine = story.pinyinLines[idx];
+          if (state.pinyinOn && pinyinLine) {
+            const pl = document.createElement('p');
+            pl.className = 'w-full font-label text-label-sm text-ink opacity-75';
+            pl.textContent = pinyinLine;
+            wrap.appendChild(pl);
+          }
+          group.tokens.forEach(function (tok) {
+            if (!AI_HAN_RE.test(tok.hanzi)) {
+              const punct = document.createElement('span');
+              punct.className = 'hanzi-font text-headline-md text-ink';
+              punct.textContent = tok.hanzi;
+              wrap.appendChild(punct);
+              return;
+            }
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'inline-flex flex-col items-center px-xs py-xs border border-transparent hover:border-signal hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer group';
+            if (state.pinyinOn && tok.pinyin) {
+              const pinyin = document.createElement('span');
+              pinyin.className = 'font-label text-label-sm text-ink group-hover:text-paper opacity-75';
+              pinyin.textContent = tok.pinyin;
+              btn.appendChild(pinyin);
+            }
+            const hanzi = document.createElement('span');
+            hanzi.className = 'hanzi-font text-headline-md text-ink group-hover:text-paper leading-tight';
+            hanzi.textContent = tok.hanzi;
+            btn.appendChild(hanzi);
+            btn.addEventListener('click', function () { openWordDrawer(tok); });
+            wrap.appendChild(btn);
+          });
+          bodyEl.appendChild(wrap);
+        });
+      }
+
+      function renderPassageAi() {
+        const st = aiState.passage;
+        const statusEl = document.getElementById('reader-ai-status');
+        const btn = document.getElementById('reader-ai-btn');
+        if (!statusEl) return;
+        if (st.status === 'loading') {
+          statusEl.textContent = 'GENERATING PASSAGE…';
+          aiSetButton(btn, true, 'LOADING…');
+          return;
+        }
+        if (st.status === 'cap') {
+          statusEl.textContent = AI_CAP_MESSAGE;
+          aiSetButton(btn, false, 'GENERATE PASSAGE');
+          return;
+        }
+        if (st.status === 'error') {
+          statusEl.textContent = AI_ERROR_MESSAGE;
+          aiSetButton(btn, false, 'GENERATE PASSAGE');
+          return;
+        }
+        if (st.status === 'ready') {
+          statusEl.textContent = 'AI PASSAGE // ' + hskTag(st.hskLevel) + ' // SESSION ONLY';
+          aiSetButton(btn, false, 'GENERATE PASSAGE');
+          return;
+        }
+        statusEl.textContent = '';
+        aiSetButton(btn, false, 'GENERATE PASSAGE');
+      }
+
+      async function aiGeneratePassage() {
+        const story = activeStory();
+        const hsk = clampHsk(state.hskLevel);
+        const st = aiState.passage;
+        const seq = ++st.seq;
+        st.status = 'loading';
+        st.hskLevel = hsk;
+        st.error = '';
+        renderPassageAi();
+
+        const res = await aiGenerate({
+          task: 'passage',
+          hsk_level: hsk,
+          topic: aiStoryTopic(story)
+        });
+        if (seq !== st.seq) return;
+        if (!res.ok) {
+          st.status = aiErrorKind(res.error);
+          st.error = res.error;
+          st.settled += 1;
+          renderPassageAi();
+          return;
+        }
+        const generated = aiBuildGeneratedStory(res.item, hsk);
+        if (!generated) {
+          st.status = 'error';
+          st.error = 'unusable_item';
+          st.settled += 1;
+          renderPassageAi();
+          return;
+        }
+        GENERATED_STORIES.push(generated);
+        st.status = 'ready';
+        st.storyId = generated.id;
+        st.settled += 1;
+        activeStoryId = generated.id;
+        renderReadingView();
+      }
+
+      // Debug/verification surface: status summaries only, never item payloads
+      // (those are already on screen) and never secrets. `settled` is a
+      // monotonic response counter that lets a caller await one specific reply.
+      window.__kiroshiAI = {
+        getState: function () {
+          return {
+            sentence: {
+              status: aiState.sentence.status,
+              wordId: aiState.sentence.wordId,
+              hasItem: !!aiState.sentence.item,
+              settled: aiState.sentence.settled
+            },
+            cloze: {
+              status: aiState.cloze.status,
+              wordId: aiState.cloze.wordId,
+              hasItem: !!aiState.cloze.item,
+              settled: aiState.cloze.settled
+            },
+            passage: {
+              status: aiState.passage.status,
+              storyId: aiState.passage.storyId,
+              generatedCount: GENERATED_STORIES.length,
+              settled: aiState.passage.settled
+            },
+            generatedReadIds: Array.from(generatedReadIds)
+          };
+        },
+        generate: function (task) {
+          if (task === 'sentence') return aiGenerateSentence();
+          if (task === 'cloze') return aiGenerateCloze();
+          if (task === 'passage') return aiGeneratePassage();
+          return Promise.resolve();
+        }
+      };
+
       // Event Delegation
       document.addEventListener('click', (e) => {
         const navBtn = e.target.closest('[data-nav-target]');
@@ -3386,6 +4169,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       function flipCard() { flashcardFlipped = !flashcardFlipped; renderFlashcard(); }
       document.getElementById('fc-card').addEventListener('click', flipCard);
+      // The card is a focusable role="button", so Enter/Space must flip it too.
+      // Only react when the card itself has focus: nested controls (PLAY AUDIO)
+      // keep their own key handling.
+      document.getElementById('fc-card').addEventListener('keydown', (e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+        e.preventDefault();
+        flipCard();
+      });
       document.getElementById('fc-btn-flip').addEventListener('click', flipCard);
       document.getElementById('fc-play-audio').addEventListener('click', (e) => { e.stopPropagation(); const w = getSavedWords()[flashcardIndex]; if (w) speakZh(w.hanzi); });
       document.getElementById('fc-btn-again').addEventListener('click', () => { const w = getSavedWords()[flashcardIndex]; if (w) state.masteredIds = state.masteredIds.filter(id => id !== w.id); flashcardFlipped = false; flashcardIndex++; saveState(); renderFlashcard(); });
@@ -3413,15 +4205,31 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           fb.classList.add('border-ink');
         }
       });
-      document.getElementById('cloze-reveal-btn').addEventListener('click', () => { const w = getSavedWords()[clozeIndex]; if (!w) return; const fb = document.getElementById('cloze-feedback'); fb.classList.remove('hidden'); fb.textContent = `ANSWER: ${w.hanzi} (${w.pinyin})`; fb.classList.remove('border-signal', 'text-signal'); fb.classList.add('border-ink'); });
+      document.getElementById('cloze-reveal-btn').addEventListener('click', () => { const w = aiClozeWord(); if (!w) return; const fb = document.getElementById('cloze-feedback'); fb.classList.remove('hidden'); fb.textContent = `ANSWER: ${w.hanzi} (${w.pinyin})`; fb.classList.remove('border-signal', 'text-signal'); fb.classList.add('border-ink'); });
       document.getElementById('cloze-next-btn').addEventListener('click', () => { clozeIndex++; renderCloze(); });
+      const clozeAiBtn = document.getElementById('cloze-ai-btn');
+      if (clozeAiBtn) clozeAiBtn.addEventListener('click', () => { aiGenerateCloze(); });
+      const fcAiBtn = document.getElementById('fc-ai-btn');
+      if (fcAiBtn) fcAiBtn.addEventListener('click', (e) => { e.stopPropagation(); aiGenerateSentence(); });
+      const readerAiBtn = document.getElementById('reader-ai-btn');
+      if (readerAiBtn) readerAiBtn.addEventListener('click', () => { aiGeneratePassage(); });
 
       document.getElementById('aq-play-btn').addEventListener('click', () => { if (aqCurrentWord) speakZh(aqCurrentWord.hanzi); });
       document.getElementById('aq-next-btn').addEventListener('click', renderAudioQuiz);
 
       document.getElementById('btn-toggle-pinyin').addEventListener('click', () => { state.pinyinOn = !state.pinyinOn; saveState(); renderReadingView(); });
-      document.getElementById('reader-audio-btn').addEventListener('click', () => { const story = STORIES.find(s => s.id === activeStoryId) || STORIES[0]; speakZh(story.tokens.map(t => t.hanzi).join('')); });
-      document.getElementById('btn-mark-read').addEventListener('click', () => { if (!state.readStoryIds.includes(activeStoryId)) { state.readStoryIds.push(activeStoryId); touchStreak(); saveState(); renderReadingView(); } });
+      document.getElementById('reader-audio-btn').addEventListener('click', () => { const story = activeStory(); if (story) speakZh(storyHanzi(story)); });
+      document.getElementById('btn-mark-read').addEventListener('click', () => {
+        const story = activeStory();
+        if (!story) return;
+        if (story.generated) {
+          // Generated stories are session-only: never written to state.readStoryIds
+          // (which persists and syncs), so their read marker cannot leak.
+          if (!generatedReadIds.has(story.id)) { generatedReadIds.add(story.id); touchStreak(); renderReadingView(); }
+          return;
+        }
+        if (!state.readStoryIds.includes(story.id)) { state.readStoryIds.push(story.id); touchStreak(); saveState(); renderReadingView(); }
+      });
 
       document.getElementById('drawer-close-btn').addEventListener('click', closeWordDrawer);
       document.addEventListener('keydown', (e) => {

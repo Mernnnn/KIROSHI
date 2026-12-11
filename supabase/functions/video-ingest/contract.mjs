@@ -718,14 +718,18 @@ export function validateImportRequest(request) {
 }
 
 /**
- * Validate a refresh request: explicit ids or the stale-published sweep, with
- * a hard per-run chunk cap of MAX_REFRESH_BATCH (50).
+ * Validate a refresh request: explicit ids, the stale-published sweep, or the
+ * scheduled due-soon sweep (28 days, two days before public expiry), with a
+ * hard per-run chunk cap of MAX_REFRESH_BATCH (50).
  */
 export function validateRefreshRequest(request) {
   if (request != null && !isPlainObject(request)) {
     return { valid: false, reason: 'not_object' };
   }
   const body = request ?? {};
+  if (body.due_soon != null && typeof body.due_soon !== 'boolean') {
+    return { valid: false, reason: 'bad_due_soon' };
+  }
   const ids = normalizeVideoKeys(body.ids, MAX_REFRESH_BATCH);
   if (!ids.valid) return ids;
   const limit = body.limit == null ? MAX_REFRESH_BATCH : body.limit;

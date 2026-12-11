@@ -1,6 +1,6 @@
 # KIROSHI Backend, AI & Automation Plan
 
-> Status: Phases 1–2 complete and verified live. Phase 3 content-first discovery is deployed and verified; its private review shortlist awaits selection, authorized transcripts and human review. This document tracks the implemented architecture and remaining work.
+> Status: Phases 1–4 complete and verified. Phase 4 includes click-triggered sentences, cloze and reading passages, server/browser validation, content-hash caching, quota guardrails, safe fallbacks and live UI smoke checks. Scheduled video refresh/discovery is deployed and its real pg_net response returned HTTP 200.
 > Scale assumption: max ~150 users, closed cohort, zero-to-minimal running cost.
 
 ## 0. Architecture
@@ -8,7 +8,7 @@
 - **Frontend:** single-file HTML app (`kiroshi_minimalist_web_dashboard.html`) with inline data and synchronization modules. UI stays optimistic/instant; the backend is the source of truth for account data.
 - **Backend:** Supabase (managed Postgres + Auth + Row-Level Security + Edge Functions). No Node server, no Redis.
 - **Background jobs:** pg_cron inside Postgres, calling Edge Functions where external APIs (YouTube, AI) are involved.
-- **AI:** AP Sub endpoint (OpenAI-compatible, `https://sub.ap-sub.top/v1`, DeepSeek V4.1 Flash) behind one thin Edge Function. Key lives ONLY in Supabase secrets — never in the HTML or git.
+- **AI:** AP Sub endpoint (OpenAI-compatible, `https://sub-zl.ap-sub.top/v1`, GLM 5.3 Flash) behind one thin Edge Function. DeepSeek V4.1 Flash repeatedly exhausted its bounded token budget on hidden reasoning and returned empty JSON content; live contract-validated generation uses GLM instead. Key lives ONLY in Supabase secrets — never in the HTML or git.
 - **YouTube:** Data API v3 for discovery and metadata. Transcripts require an authorized manual/channel-owner source; undocumented caption endpoints and scraping are prohibited.
 
 ## 1. User accounts & cross-session memory
@@ -51,8 +51,8 @@ All user tables protected by Row-Level Security: each user can only read/write r
 One Edge Function, provider-agnostic interface:
 - **Prompt structure:** system = role + hard constraints (HSK vocabulary ceiling, sentence length bands, simplified characters only, strict JSON output); user payload = target word(s), HSK level, task type (example sentence | cloze | reading passage), user's recent saved vocabulary.
 - **Output contract:** strict JSON `{hanzi, pinyin, meaning, cloze?, en}`.
-- **Validation:** Hanzi-only regex; tone-marked pinyin present; non-empty English meaning; HSK-list level check (reject & retry once on out-of-level words); length caps. Invalid → one retry → static fallback.
-- **Caching:** Postgres table keyed `(task_type, word_id, hsk_level)`; reading passages keyed `(hsk_level, topic_bucket, week)`. Identical requests never re-bill.
+- **Validation:** Hanzi-only regex; tone-marked pinyin present; non-empty English meaning; HSK vocabulary ceiling in the prompt; length and target-occurrence caps. Invalid → up to two bounded retries → static fallback. Exact HSK membership of arbitrary generated text is not independently verified; human correction remains necessary for published learning material.
+- **Caching:** Postgres table keyed `(task, word_id, source-context digest, hsk_level)`; reading passages keyed `(hsk_level, topic)`. Identical source context returns the validated cache without a provider call or quota charge.
 - **Guardrails:** per-user daily cap (~30 generations) + global monthly cap, enforced in the function; on exhaustion serve cached/static content with a gentle UI flag.
 
 ## 4. Automation plan
@@ -73,9 +73,9 @@ All jobs idempotent and re-runnable.
 
 1. ✅ **COMPLETE (2026-12-07):** Supabase schema + RLS + email auth + local-first sync, verified live
 2. ✅ **COMPLETE (2026-12-08):** shared CC-CEDICT dictionary, offline deck hydration, search/index correctness, verified live (70/70 Phase 2)
-3. 🚧 **REVIEW REQUIRED:** Content-first video discovery is deployed and verified. Chinese entertainment → private review candidates with NULL HSK; `PHASE3_REVIEW.md` is the unverified shortlist. Publication and real playback verification await selection, authorized transcripts and human review.
-4. AI generator + cache + guardrails
-5. pg_cron jobs + `job_runs` monitoring
+3. ✅ **COMPLETE (2026-12-10):** Content-first video pipeline: 95 published lessons, subtitles-unavailable publication, operator review, infinite deduplicating feed, and 208/208 live assertions. Real transcript synchronization awaits an authorized transcript.
+4. ✅ **COMPLETE (2026-12-11):** AI generator + content-hash cache + atomic guardrails + explicit study controls. Live sentence/cloze/passage UI, anonymous and verified-user generation, cache, invalid-token rejection and cap exhaustion verified. Browser 47/47; AI contract 35/35 and runtime 21/21.
+5. ✅ **SCHEDULED VIDEO JOBS LIVE:** daily due-soon refresh and weekly review-only discovery, private server key, job queue/HTTP monitoring (`SCHEDULING.md`). Sentence pre-generation, passage refresh and streak jobs remain unscheduled.
 
 ## Security notes
 

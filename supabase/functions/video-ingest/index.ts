@@ -451,6 +451,17 @@ async function actionRefresh(env, body) {
     );
     targets = rows ?? [];
     if (targets.length === 0) throw new HttpError(404, 'video_not_found');
+  } else if (body?.due_soon === true) {
+    // Daily maintenance refreshes published rows two days before the public
+    // 30-day freshness cutoff, oldest first. This prevents videos disappearing
+    // while they wait for the next scheduled run. The bound remains 50.
+    const cutoff = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000).toISOString();
+    targets = (await rest(
+      env,
+      `videos?select=id,youtube_id,status&status=eq.published` +
+        `&last_refreshed_at=lte.${encodeURIComponent(cutoff)}` +
+        `&order=last_refreshed_at.asc&limit=${request.limit}`,
+    )) ?? [];
   } else {
     const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     targets = (await rest(
