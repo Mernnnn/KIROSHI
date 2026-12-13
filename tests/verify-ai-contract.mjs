@@ -14,11 +14,17 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import {
+  BATCH_MAX,
+  BATCH_MIN,
   DAILY_USER_CAP,
+  MAX_HANZI_CHARS,
   MAX_REQUEST_BYTES,
+  MAX_SAVED_WORDS,
+  MAX_TEXT_CHARS,
   MAX_TOPIC_CHARS,
   MAX_USER_ID_CHARS,
   MAX_WORD_ID_CHARS,
+  PASSAGE_SIZES,
   TASKS,
   buildPrompt,
   countSentences,
@@ -26,9 +32,12 @@ import {
   isChineseOnly,
   isPinyinToned,
   parseBearerToken,
+  passageCacheKey,
   sentenceBand,
+  usedWordIds,
   validateAiOutput,
   validateGenerateRequest,
+  validateSentenceBatch,
 } from '../supabase/functions/ai-generate/contract.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -65,11 +74,18 @@ const wordRequest = {
 
 test('contract exports the enum and bounds', () => {
   assert.deepEqual([...TASKS], ['sentence', 'cloze', 'passage']);
+  assert.deepEqual([...PASSAGE_SIZES], ['small', 'average', 'big']);
   assert.equal(DAILY_USER_CAP, 30);
-  assert.equal(MAX_REQUEST_BYTES, 2048);
+  assert.equal(MAX_REQUEST_BYTES, 32768);
   assert.equal(MAX_WORD_ID_CHARS, 200);
   assert.equal(MAX_TOPIC_CHARS, 60);
   assert.equal(MAX_USER_ID_CHARS, 100);
+  assert.equal(MAX_SAVED_WORDS, 20);
+  assert.equal(BATCH_MIN, 3);
+  assert.equal(BATCH_MAX, 5);
+  // Hanzi cap must accommodate the biggest passage band (500).
+  assert.ok(MAX_HANZI_CHARS >= 500, String(MAX_HANZI_CHARS));
+  assert.equal(MAX_TEXT_CHARS, 800);
 });
 
 test('valid word request normalizes to a word_id cache key', () => {
@@ -79,6 +95,7 @@ test('valid word request normalizes to a word_id cache key', () => {
   assert.equal(result.hskLevel, 2);
   assert.equal(result.wordKey, 'cedict-12345');
   assert.equal(result.userId, 'anon');
+  assert.equal(result.count, 1, 'default single count');
   assert.deepEqual(result.context, { hanzi: '苹果', pinyin: 'píng guǒ', meaning: 'apple' });
 });
 
@@ -86,7 +103,7 @@ test('valid passage request keys on topic and allows topic to replace word_id', 
   const viaTopic = validateGenerateRequest({ task: 'passage', hsk_level: 4, topic: '旅行' });
   assert.equal(viaTopic.valid, true);
   assert.equal(viaTopic.wordKey, 'topic:旅行');
-  assert.deepEqual(viaTopic.context, { topic: '旅行' });
+  assert.deepEqual(viaTopic.context, { topic: '旅行', size: 'small', words: [] });
 
   const viaWordId = validateGenerateRequest({ task: 'passage', hsk_level: 4, word_id: '城市生活' });
   assert.equal(viaWordId.valid, true);
@@ -154,6 +171,74 @@ test('word tasks require a non-empty hanzi context', () => {
   );
 });
 
+test('sentence count accepts 3..5, rejects out-of-range and non-integers', () => {
+  for (const count of [3, 4, 5]) {
+    const result = validateGenerateRequest({ ...wordRequest, count });
+    assert.equal(result.valid, true, String(count));
+    assert.equal(result.count, count);
+  }
+  for (const count of [1, 2, 6, 0, -1, 3.5, '3']) {
+    assert.equal(
+      validateGenerateRequest({ ...wordRequest, count }).reason,
+      'bad_count',
+      String(count),
+    );
+  }
+});
+
+test('count is sentence-only; cloze rejects a batch count', () => {
+  assert.equal(
+    validateGenerateRequest({ ...wordRequest, task: 'cloze', count: 3 }).reason,
+    'bad_count',
+  );
+});
+
+test('passage size defaults to small and accepts the enum', () => {
+  const base = { task: 'passage', hsk_level: 3, topic: '公园' };
+  assert.equal(validateGenerateRequest(base).context.size, 'small');
+  for (const size of PASSAGE_SIZES) {
+    const result = validateGenerateRequest({ ...base, size });
+    assert.equal(result.valid, true, size);
+    assert.equal(result.context.size, size);
+  }
+  assert.equal(validateGenerateRequest({ ...base, size: 'huge' }).reason, 'bad_size');
+  assert.equal(validateGenerateRequest({ ...base, size: '' }).reason, 'bad_size');
+});
+
+test('passage saved words: bounded shape, cap and normalization', () => {
+  const base = { task: 'passage', hsk_level: 3, topic: '公园' };
+  const word = { word_id: 'w-1', hanzi: '苹果', pinyin: 'píng guǒ', meaning: 'apple' };
+  const ok = validateGenerateRequest({ ...base, words: [word] });
+  assert.equal(ok.valid, true);
+  assert.deepEqual(ok.context.words, [word]);
+
+  // Bounds: non-array, over-cap, and malformed entries reject the whole request.
+  assert.equal(validateGenerateRequest({ ...base, words: 'x' }).reason, 'bad_words');
+  assert.equal(
+    validateGenerateRequest({
+      ...base,
+      words: Array.from({ length: MAX_SAVED_WORDS + 1 }, (_, i) => ({ ...word, word_id: `w-${i}` })),
+    }).reason,
+    'bad_words',
+  );
+  assert.equal(
+    validateGenerateRequest({
+      ...base,
+      words: Array.from({ length: MAX_SAVED_WORDS }, (_, i) => ({ ...word, word_id: `w-${i}` })),
+    }).valid,
+    true,
+  );
+  for (const bad of [
+    null,
+    {},
+    { ...word, word_id: '' },
+    { ...word, hanzi: '   ' },
+    { ...word, hanzi: 'x'.repeat(101) },
+  ]) {
+    assert.equal(validateGenerateRequest({ ...base, words: [bad] }).reason, 'bad_words');
+  }
+});
+
 test('parseBearerToken accepts exactly one token and rejects junk', () => {
   assert.equal(parseBearerToken('Bearer abc.def'), 'abc.def');
   assert.equal(parseBearerToken('bearer  token '), 'token');
@@ -173,6 +258,54 @@ test('contextDigest is a stable 32-hex prefix that changes with the context', as
   const changed = await contextDigest({ ...base, meaning: 'a pome fruit' });
   assert.notEqual(a, changed);
   assert.equal(changed.length, 32);
+});
+
+test('passageCacheKey keeps the legacy default and bounds non-default keys', async () => {
+  // Default: small, no words → legacy key, unchanged for existing caches.
+  assert.equal(await passageCacheKey({ topic: '旅行', size: 'small', words: [] }), 'topic:旅行');
+  assert.equal(await passageCacheKey({ topic: '旅行' }), 'topic:旅行');
+
+  // Non-default size or words → fixed 'p:<32hex>' key, always <= 34 chars,
+  // even with a maximum-length topic and 20 maximum-length saved words.
+  const big = await passageCacheKey({
+    topic: '字'.repeat(MAX_TOPIC_CHARS),
+    size: 'big',
+    words: Array.from({ length: MAX_SAVED_WORDS }, (_, i) => ({
+      word_id: 'w'.repeat(MAX_WORD_ID_CHARS),
+      hanzi: '汉'.repeat(100),
+      pinyin: 'p'.repeat(100),
+      meaning: 'm'.repeat(100),
+    })),
+  });
+  assert.match(big, /^p:[0-9a-f]{32}$/);
+  assert.ok(big.length <= 34, String(big.length));
+
+  // Distinct identities map to distinct keys; defaults differ from sized.
+  const small = await passageCacheKey({ topic: '旅行', size: 'small' });
+  const average = await passageCacheKey({ topic: '旅行', size: 'average' });
+  assert.notEqual(small, average);
+  assert.notEqual(
+    average,
+    await passageCacheKey({ topic: '旅行', size: 'average', words: [{ word_id: 'w', hanzi: '苹果', pinyin: 'píng guǒ', meaning: 'apple' }] }),
+  );
+  // Order-independent over saved words.
+  const w = (id) => ({ word_id: id, hanzi: '苹果', pinyin: 'píng guǒ', meaning: 'apple' });
+  assert.equal(
+    await passageCacheKey({ topic: '旅行', size: 'average', words: [w('a'), w('b')] }),
+    await passageCacheKey({ topic: '旅行', size: 'average', words: [w('b'), w('a')] }),
+  );
+});
+
+test('usedWordIds reports only saved hanzi actually present in the passage', () => {
+  const words = [
+    { word_id: 'w-1', hanzi: '苹果', pinyin: 'píng guǒ', meaning: 'apple' },
+    { word_id: 'w-2', hanzi: '香蕉', pinyin: 'xiāng jiāo', meaning: 'banana' },
+    { word_id: 'w-3', hanzi: '公园', pinyin: 'gōng yuán', meaning: 'park' },
+  ];
+  assert.deepEqual(usedWordIds('我去公园吃苹果。', words), ['w-1', 'w-3']);
+  assert.deepEqual(usedWordIds('今天下雨。', words), []);
+  assert.deepEqual(usedWordIds('我去公园。', words), ['w-3']);
+  assert.deepEqual(usedWordIds('', words), []);
 });
 
 // ---------------------------------------------------------------------------
@@ -213,10 +346,39 @@ test('passage prompt uses 80-200 and demands pinyin_lines parallel to sentences'
   const request = validateGenerateRequest({ task: 'passage', hsk_level: 3, topic: '旅行' });
   const { system, user } = buildPrompt(request, request.context);
   assert.match(system, /80-200/);
+  assert.match(system, /5 sentences/);
   assert.match(system, /"pinyin_lines"/);
   assert.match(system, /"title"/);
   assert.match(user, /旅行/);
   assert.match(user, /passage/);
+});
+
+test('batch prompt asks for exactly count distinct items in an items object', () => {
+  const request = validateGenerateRequest({ ...wordRequest, count: 4 });
+  const { system, user } = buildPrompt(request, request.context);
+  assert.match(system, /"items"/);
+  assert.match(system, /exactly 4 /);
+  assert.match(system, /8-15/);
+  assert.match(user, /4 example sentences/);
+});
+
+test('passage size scales sentence count and Han band; saved words are listed', () => {
+  const words = [{ word_id: 'w-1', hanzi: '公园', pinyin: 'gōng yuán', meaning: 'park' }];
+  const average = validateGenerateRequest({
+    task: 'passage', hsk_level: 3, topic: '旅行', size: 'average', words,
+  });
+  const a = buildPrompt(average, average.context);
+  assert.match(a.system, /130-330/);
+  assert.match(a.system, /8 sentences/);
+  assert.match(a.system, /saved vocabulary/i);
+  assert.match(a.user, /公园/);
+  assert.match(a.user, /Saved word:/);
+
+  const big = validateGenerateRequest({ task: 'passage', hsk_level: 3, topic: '旅行', size: 'big' });
+  const b = buildPrompt(big, big.context);
+  assert.match(b.system, /190-500/);
+  assert.match(b.system, /12 sentences/);
+  assert.equal(/Saved word:/.test(b.user), false, 'no words → no saved-word lines');
 });
 
 // ---------------------------------------------------------------------------
@@ -238,6 +400,8 @@ test('lane helpers: chinese-only, toned pinyin, band, sentence count', () => {
   assert.deepEqual(sentenceBand('sentence', 3), [8, 15]);
   assert.deepEqual(sentenceBand('cloze', 4), [12, 25]);
   assert.deepEqual(sentenceBand('passage', 6), [80, 200]);
+  assert.deepEqual(sentenceBand('passage', 6, 'average'), [130, 330]);
+  assert.deepEqual(sentenceBand('passage', 6, 'big'), [190, 500]);
 
   assert.equal(countSentences('我吃苹果。你吃苹果！'), 2);
 });
@@ -405,6 +569,188 @@ test('rejects a passage outside 80-200 Han characters', () => {
   assert.equal(validateAiOutput('passage', 3, item).reason, 'length_out_of_band');
 });
 
+// ---------------------------------------------------------------------------
+// 5b. Sentence batches: exact size, distinct, all-or-nothing
+// ---------------------------------------------------------------------------
+
+const batchItem = (hanzi) => ({
+  hanzi,
+  pinyin: 'wǒ chī píng guǒ.',
+  meaning: 'x',
+  cloze: hanzi,
+});
+
+test('a batch of exactly count valid distinct items passes', () => {
+  const parsed = {
+    items: [
+      batchItem('我每天吃一个苹果。'),
+      batchItem('他今天买了一个苹果。'),
+      batchItem('我们都很喜欢吃苹果。'),
+    ],
+  };
+  const result = validateSentenceBatch(3, 2, parsed, '苹果');
+  assert.equal(result.valid, true, result.reason);
+  assert.equal(result.items.length, 3);
+});
+
+test('batch size mismatch and missing items array are rejected', () => {
+  const parsed = { items: [batchItem('我每天吃一个苹果。'), batchItem('他今天买了一个苹果。')] };
+  assert.equal(validateSentenceBatch(3, 2, parsed, '苹果').reason, 'items_count_mismatch');
+  assert.equal(validateSentenceBatch(3, 2, { item: batchItem('我每天吃一个苹果。') }, '苹果').reason, 'items_missing');
+  assert.equal(validateSentenceBatch(3, 2, null, '苹果').reason, 'items_missing');
+});
+
+test('one invalid item rejects the whole batch (all-or-nothing)', () => {
+  const parsed = {
+    items: [
+      batchItem('我每天吃一个苹果。'),
+      { ...batchItem('他今天买了一个苹果。'), hanzi: '他今天买了一个香蕉。' },
+      batchItem('我们都很喜欢吃苹果。'),
+    ],
+  };
+  assert.equal(validateSentenceBatch(3, 2, parsed, '苹果').reason, 'missing_target');
+});
+
+test('target repeated inside one item rejects the batch', () => {
+  const parsed = {
+    items: [
+      batchItem('我每天吃一个苹果。'),
+      batchItem('我吃苹果他也吃苹果。'),
+      batchItem('我们都很喜欢吃苹果。'),
+    ],
+  };
+  assert.equal(validateSentenceBatch(3, 2, parsed, '苹果').reason, 'target_repeated');
+});
+
+test('duplicate sentences in a batch are rejected', () => {
+  const parsed = {
+    items: [
+      batchItem('我每天吃一个苹果。'),
+      batchItem('我每天吃一个苹果。'),
+      batchItem('我们都很喜欢吃苹果。'),
+    ],
+  };
+  assert.equal(validateSentenceBatch(3, 2, parsed, '苹果').reason, 'duplicate_sentence');
+});
+
+// ---------------------------------------------------------------------------
+// 5c. Passage size: bands and pinyin alignment
+// ---------------------------------------------------------------------------
+
+test('passage size selects the band and pinyin alignment is size-independent', () => {
+  // A 5-sentence ~116-Han passage is valid for small but out of the big band.
+  const hanzi = '今天天气非常好，我和朋友一起去了城市里最大的公园。' +
+    '我们在公园里看到很多漂亮的花，也听到很多小鸟在树上唱歌。' +
+    '中午的时候，我们坐在大树下面吃午饭，还喝了一点儿茶。' +
+    '下午我们慢慢走回家，路上买了一些水果和面包。' +
+    '这一天我们玩得非常开心，希望下个周末还可以再来这里。';
+  const item = {
+    title: '去公园玩',
+    hanzi,
+    pinyin_lines: [
+      'jīn tiān tiān qì fēi cháng hǎo.',
+      'wǒ men zài gōng yuán lǐ kàn dào hěn duō huā.',
+      'zhōng wǔ wǒ men chī wǔ fàn.',
+      'xià wǔ wǒ men zǒu huí jiā.',
+      'zhè yì tiān wǒ men wán de kāi xīn.',
+    ],
+    en: 'A day at the park.',
+  };
+  assert.equal(validateAiOutput('passage', 3, item, null, 'small').valid, true);
+  assert.equal(
+    validateAiOutput('passage', 3, item, null, 'big').reason,
+    'length_out_of_band',
+  );
+  // Wrong pinyin count rejects under any size, including the default.
+  const mismatched = { ...item, pinyin_lines: item.pinyin_lines.slice(0, 4) };
+  assert.equal(
+    validateAiOutput('passage', 3, mismatched, null, 'small').reason,
+    'pinyin_lines_mismatch',
+  );
+});
+
+// Unit sentence of 19 Han, one sentence. Repeating it yields exact counts.
+const PASSAGE_UNIT = '我们每天下午都在公园里一起开心地玩游戏。';
+const passageOf = (units) => ({
+  title: '公园的一天',
+  hanzi: PASSAGE_UNIT.repeat(units),
+  pinyin_lines: Array.from({ length: units }, () => 'wǒ men měi tiān wán.'),
+  en: 'A day at the park.',
+});
+
+test('passage size enforces the exact sentence count (5/8/12)', () => {
+  // Correct count for each size passes (and sits inside the band).
+  assert.equal(countSentences(passageOf(5).hanzi), 5);
+  assert.equal(validateAiOutput('passage', 3, passageOf(5), null, 'small').valid, true);
+  assert.equal(validateAiOutput('passage', 3, passageOf(8), null, 'average').valid, true);
+  assert.equal(validateAiOutput('passage', 3, passageOf(12), null, 'big').valid, true);
+
+  // One too few / too many sentences for each size is rejected by count, even
+  // when the length band is otherwise satisfied.
+  assert.equal(
+    validateAiOutput('passage', 3, passageOf(6), null, 'small').reason,
+    'sentence_count_mismatch',
+  );
+  assert.equal(
+    validateAiOutput('passage', 3, passageOf(7), null, 'small').reason,
+    'sentence_count_mismatch',
+  );
+  assert.equal(
+    validateAiOutput('passage', 3, passageOf(7), null, 'average').reason,
+    'sentence_count_mismatch',
+  );
+  assert.equal(
+    validateAiOutput('passage', 3, passageOf(9), null, 'average').reason,
+    'sentence_count_mismatch',
+  );
+  assert.equal(
+    validateAiOutput('passage', 3, passageOf(11), null, 'big').reason,
+    'sentence_count_mismatch',
+  );
+  assert.equal(
+    validateAiOutput('passage', 3, passageOf(13), null, 'big').reason,
+    'sentence_count_mismatch',
+  );
+});
+
+test('boundary-length passage with wrong sentence count is rejected by count', () => {
+  // 8 sentences of 19 Han = 152 Han, inside the small band (80-200), but small
+  // needs 5 sentences → count mismatch, not length.
+  const eight = passageOf(8);
+  assert.equal(hanCount(eight.hanzi), 152);
+  assert.equal(validateAiOutput('passage', 3, eight, null, 'small').reason, 'sentence_count_mismatch');
+  // 11 sentences = 209 Han, inside the average band (130-330), but average
+  // needs 8 sentences → count mismatch.
+  const eleven = passageOf(11);
+  assert.equal(hanCount(eleven.hanzi), 209);
+  assert.equal(validateAiOutput('passage', 3, eleven, null, 'average').reason, 'sentence_count_mismatch');
+});
+
+test('big passage accepts up to 500 Han characters', () => {
+  // Exactly 500 Han across 12 sentences (4 x 41 + 8 x 42), inside the big band.
+  const hanSentence = (n) => '我们'.repeat(Math.floor(n / 2)) + (n % 2 ? '好' : '') + '。';
+  const hanzi = [41, 41, 41, 41, 42, 42, 42, 42, 42, 42, 42, 42].map(hanSentence).join('');
+  assert.equal(hanCount(hanzi), 500);
+  assert.equal(countSentences(hanzi), 12);
+  const item = {
+    title: '公园的一天',
+    hanzi,
+    pinyin_lines: Array.from({ length: 12 }, () => 'wǒ men měi tiān wán.'),
+    en: 'A long day at the park.',
+  };
+  const result = validateAiOutput('passage', 3, item, null, 'big');
+  assert.equal(result.valid, true, result.reason);
+
+  // 501 Han (12 sentences) exceeds the band even though the count is right.
+  const over = {
+    ...item,
+    hanzi: [42, 41, 41, 41, 42, 42, 42, 42, 42, 42, 42, 42].map(hanSentence).join(''),
+  };
+  assert.equal(hanCount(over.hanzi), 501);
+  assert.equal(validateAiOutput('passage', 3, over, null, 'big').reason, 'length_out_of_band');
+  assert.deepEqual(sentenceBand('passage', 3, 'big'), [190, 500]);
+});
+
 test('rejects malformed shapes and bad task/level', () => {
   assert.equal(validateAiOutput('sentence', 2, null).reason, 'not_object');
   assert.equal(validateAiOutput('sentence', 2, []).reason, 'not_object');
@@ -532,6 +878,29 @@ test('migration is service-role-only with RLS and an atomic reserve RPC', () => 
   // No unused 'for later' columns: the ledger lives in ai_generations.
   assert.equal(/generated_count/.test(sql), false, 'no unused generated_count');
   assert.equal(/created_by/.test(sql), false, 'no unused created_by');
+  // The deployed DB bounds word_key to 240 chars; every key shape must fit.
+  assert.match(sql, /char_length\(word_key\) between 1 and 240/);
+});
+
+test('every cache key shape fits the deployed 240-char DB bound', async () => {
+  const DB_MAX = 240;
+  // Sentence/cloze: '<word_id 200>#<32 hex>'; a batch adds '#n<count>'.
+  assert.ok(200 + 1 + 32 <= DB_MAX);
+  assert.ok(200 + 1 + 32 + 3 <= DB_MAX, 'batch key with #n5');
+  // Passage default: 'topic:<topic 60>'.
+  assert.ok('topic:'.length + 60 <= DB_MAX);
+  // Passage non-default: hashed 'p:<32 hex>', independent of input size.
+  const worst = await passageCacheKey({
+    topic: '字'.repeat(MAX_TOPIC_CHARS),
+    size: 'big',
+    words: Array.from({ length: MAX_SAVED_WORDS }, (_, i) => ({
+      word_id: 'w'.repeat(MAX_WORD_ID_CHARS),
+      hanzi: '汉'.repeat(100),
+      pinyin: 'p'.repeat(100),
+      meaning: 'm'.repeat(100),
+    })),
+  });
+  assert.ok(worst.length <= DB_MAX, `${worst.length} > ${DB_MAX}`);
 });
 
 // ---------------------------------------------------------------------------

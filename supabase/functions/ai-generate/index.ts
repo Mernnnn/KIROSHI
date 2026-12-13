@@ -30,8 +30,11 @@ import {
   buildPrompt,
   contextDigest,
   parseBearerToken,
+  passageCacheKey,
+  usedWordIds,
   validateAiOutput,
   validateGenerateRequest,
+  validateSentenceBatch,
 } from './contract.mjs';
 
 const AI_BASE_URL = 'https://sub-zl.ap-sub.top/v1';
@@ -215,7 +218,8 @@ async function callProvider(env, prompt) {
         ],
         response_format: { type: 'json_object' },
         temperature: 0.7,
-        max_tokens: 4000,
+        max_tokens: prompt.system.includes(' sentences and ') &&
+          !prompt.system.includes('5 sentences and ') ? 6000 : 4000,
       }),
       signal: controller.signal,
     });
@@ -251,6 +255,8 @@ async function callProvider(env, prompt) {
 
 // Three bounded attempts absorb intermittent upstream 502/empty responses.
 // Every candidate passes the same strict output validator before persistence.
+// Returns an array of validated items, or null. A batch is validated
+// all-or-nothing (exact count, distinct sentences, each target exactly once).
 async function generate(env, request) {
   const prompt = buildPrompt(request, request.context);
   // Both word tasks must anchor on the target exactly once (sentence and cloze
@@ -259,12 +265,35 @@ async function generate(env, request) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const parsed = await callProvider(env, prompt);
     if (parsed === null) continue;
-    const result = validateAiOutput(request.task, request.hskLevel, parsed, targetHanzi);
-    if (result.valid) return result.item;
+    if (request.task === 'sentence' && request.count > 1) {
+      const result = validateSentenceBatch(request.count, request.hskLevel, parsed, targetHanzi);
+      if (result.valid) return result.items;
+      logStep(`validation:${result.reason}`);
+      continue;
+    }
+    const result = validateAiOutput(
+      request.task,
+      request.hskLevel,
+      parsed,
+      targetHanzi,
+      request.task === 'passage' ? request.context.size : 'small',
+    );
+    if (result.valid) return [result.item];
     // Bounded contract reason only: never log the provider's content.
     logStep(`validation:${result.reason}`);
   }
   return null;
+}
+
+// One success shape for both single and batch. Cached content is either the
+// new {items:[...]} JSONB or a legacy single-item object; the default client
+// gets one unwrapped item, a batch client gets the items array.
+function success(content, cached, count, request) {
+  const items = Array.isArray(content?.items) ? content.items : [content];
+  if (count > 1) {
+    return json({ ok: true, items, cached }, 200, request);
+  }
+  return json({ ok: true, item: items[0], cached }, 200, request);
 }
 
 // ---------------------------------------------------------------------------
@@ -321,6 +350,15 @@ export async function handleRequest(request) {
     if (request_.task !== 'passage') {
       const digest = await contextDigest(request_.context);
       if (digest) wordKey = `${request_.wordKey}#${digest}`;
+      // Batch size is part of the key so 3 and 5 never collide; the default
+      // single-item key is unchanged for existing caches/clients.
+      if (request_.count > 1) wordKey = `${wordKey}#n${request_.count}`;
+    } else {
+      // Passage keys hash the full identity (topic+size+words) to a fixed
+      // length so they can never exceed the DB bound; the default keeps the
+      // legacy 'topic:<topic>' key for existing caches/clients.
+      const passageKey = await passageCacheKey(request_.context);
+      wordKey = passageKey ?? `${request_.wordKey}#${request_.context.size}`;
     }
 
     const cacheKey =
@@ -329,7 +367,7 @@ export async function handleRequest(request) {
       `&hsk_level=eq.${request_.hskLevel}&select=content&limit=1`;
     const cached = await rest(env, cacheKey);
     if (Array.isArray(cached) && cached.length > 0) {
-      return json({ ok: true, item: cached[0].content, cached: true }, 200, request);
+      return success(cached[0].content, true, request_.count, request);
     }
 
     // Cache miss = a billed generation. Reserve atomically so concurrent
@@ -341,13 +379,20 @@ export async function handleRequest(request) {
       return fail(429, 'cap_reached', request);
     }
 
-    const item = await generate(env, request_);
-    if (item === null) {
+    const items = await generate(env, request_);
+    if (items === null) {
       // Provider/validation failed: release the reservation, not billed.
       await releaseGeneration(env, reservation.reservation_id);
       logStep('generate:failed');
       return fail(502, 'generation_failed', request);
     }
+
+    // Content is always stored as {items:[...]}. Passage results additionally
+    // carry used_word_ids derived from the text, never the provider's claim.
+    const content =
+      request_.task === 'passage'
+        ? { ...items[0], used_word_ids: usedWordIds(items[0].hanzi, request_.context.words) }
+        : { items };
 
     // Global content cache. Concurrent misses keep the first validated item;
     // the generation timestamp and billing ledger are never overwritten.
@@ -363,7 +408,7 @@ export async function handleRequest(request) {
               task: request_.task,
               word_key: wordKey,
               hsk_level: request_.hskLevel,
-              content: item,
+              content,
             },
           ]),
         },
@@ -375,7 +420,7 @@ export async function handleRequest(request) {
       throw error;
     }
 
-    return json({ ok: true, item, cached: false }, 200, request);
+    return success(content, false, request_.count, request);
   } catch (error) {
     if (error instanceof HttpError) {
       logStep(error.code);

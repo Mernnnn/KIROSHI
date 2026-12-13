@@ -432,9 +432,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
               <span>SENTENCE CLOZE</span>
             </button>
-            <button type="button" role="tab" data-study-mode="audio" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase cursor-pointer flex items-center gap-xs">
+            <button type="button" role="tab" data-study-mode="audio" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase border-r border-ink cursor-pointer flex items-center gap-xs">
               <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
               <span>AUDIO QUIZ</span>
+            </button>
+            <button type="button" role="tab" data-study-mode="examples" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase cursor-pointer flex items-center gap-xs">
+              <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
+              <span>AI EXAMPLES</span>
             </button>
           </div>
 
@@ -501,19 +505,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <button type="button" id="fc-btn-again" class="px-md py-md bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">STILL LEARNING</button>
               <button type="button" id="fc-btn-flip" class="px-md py-md bg-paper text-ink border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">FLIP CARD</button>
               <button type="button" id="fc-btn-master" class="px-md py-md bg-ink text-paper border border-ink font-label text-label-sm uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">MARK MASTERED</button>
-            </div>
-
-            <div class="w-full max-w-xl border border-ink bg-paper text-ink">
-              <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
-                <span class="font-label text-label-sm uppercase">AI EXAMPLE SENTENCE</span>
-                <button type="button" id="fc-ai-btn" class="px-sm py-xs border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GENERATE</button>
-              </div>
-              <div class="px-md py-md flex flex-col gap-xs">
-                <p id="fc-ai-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed">USING SAVED EXAMPLE</p>
-                <p id="fc-ai-hanzi" class="hanzi-font text-title-md text-ink hidden"></p>
-                <p id="fc-ai-pinyin" class="font-label text-label-md uppercase text-ink hidden"></p>
-                <p id="fc-ai-en" class="font-body text-body-md text-ink opacity-80 hidden"></p>
-              </div>
             </div>
             </div>
           </div>
@@ -582,6 +573,48 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             </div>
             </div>
           </div>
+
+          <!-- AI Examples -->
+          <div id="study-panel-examples" class="study-panel hidden flex-col items-center gap-lg py-lg">
+            <div id="examples-empty" class="hidden w-full max-w-2xl border border-ink p-xl flex flex-col items-center gap-md text-center">
+              <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+              <span class="font-label text-label-md uppercase">DECK EMPTY — SAVE WORDS FROM THE DICTIONARY</span>
+              <p class="font-body text-body-md opacity-75">AI examples are written around a word you have saved. Save a word to begin.</p>
+              <button type="button" data-nav-target="dictionary" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">OPEN DICTIONARY</button>
+            </div>
+            <div id="examples-inner" class="w-full flex flex-col items-center gap-lg">
+              <div class="w-full max-w-2xl border border-ink bg-paper text-ink">
+                <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
+                  <span class="font-label text-label-sm uppercase">AI EXAMPLE SENTENCES // SESSION ONLY</span>
+                  <span id="examples-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed">IDLE — CHOOSE A WORD AND GENERATE</span>
+                </div>
+                <div class="px-md py-md flex flex-col gap-md">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-md">
+                    <label class="flex flex-col gap-xs">
+                      <span class="font-label text-label-sm uppercase opacity-70">WORD</span>
+                      <select id="examples-word-select" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md focus:border-signal focus:ring-0 focus:outline-none"></select>
+                    </label>
+                    <label class="flex flex-col gap-xs">
+                      <span class="font-label text-label-sm uppercase opacity-70">SENTENCES</span>
+                      <select id="examples-count-select" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md focus:border-signal focus:ring-0 focus:outline-none">
+                        <option value="3" selected>3 SENTENCES</option>
+                        <option value="4">4 SENTENCES</option>
+                        <option value="5">5 SENTENCES</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="examples-source" class="hidden flex-col gap-xs border-t border-ink pt-md">
+                    <span class="font-label text-label-sm uppercase opacity-70">SOURCE WORD</span>
+                    <p id="examples-source-hanzi" class="hanzi-font text-headline-md text-ink leading-tight"></p>
+                    <p id="examples-source-pinyin" class="font-label text-label-md uppercase text-ink"></p>
+                    <p id="examples-source-meaning" class="font-body text-body-md text-ink opacity-80"></p>
+                  </div>
+                  <button type="button" id="examples-generate-btn" class="w-full px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GENERATE</button>
+                </div>
+              </div>
+              <div id="examples-results" class="w-full max-w-2xl flex flex-col gap-md"></div>
+            </div>
+          </div>
         </section>
 
         <!-- ========================================================= -->
@@ -604,8 +637,17 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <div class="flex items-center justify-between gap-sm border-b border-ink pb-sm mb-xs">
                 <span class="font-label text-label-sm uppercase">STORIES (HSK 1—6)</span>
               </div>
+              <label class="flex flex-col gap-xs mb-xs">
+                <span class="font-label text-label-sm uppercase opacity-70">PASSAGE SIZE</span>
+                <select id="reader-size-select" class="w-full px-sm py-sm bg-paper text-ink border border-ink rounded-none font-label text-label-sm uppercase focus:border-signal focus:ring-0 focus:outline-none">
+                  <option value="small" selected>SMALL</option>
+                  <option value="average">AVERAGE</option>
+                  <option value="big">BIG</option>
+                </select>
+              </label>
               <button type="button" id="reader-ai-btn" class="w-full text-left px-sm py-xs border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GENERATE PASSAGE</button>
               <div id="reader-ai-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed"></div>
+              <div id="reader-ai-source" class="hidden flex-col gap-xs border border-ink p-sm"></div>
               <div id="reading-story-list" class="flex flex-col gap-sm"></div>
             </aside>
 
@@ -616,10 +658,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                     <span id="reader-hsk-tag" class="font-label text-label-sm uppercase opacity-70 block mb-xs">HSK-01 // STORY</span>
                     <h2 id="reader-title" class="hanzi-font text-headline-lg text-ink">北京的早晨</h2>
                   </div>
-                  <button type="button" id="reader-audio-btn" class="inline-flex items-center gap-xs px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">
-                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
-                    <span>READ ALOUD</span>
-                  </button>
+                  <div class="flex flex-wrap items-center gap-sm">
+                    <button type="button" id="reader-delete-btn" class="hidden px-md py-sm border border-ink font-label text-label-sm uppercase hover:bg-signal hover:text-paper hover:border-signal transition-colors duration-snap cursor-pointer">DELETE</button>
+                    <button type="button" id="reader-audio-btn" class="inline-flex items-center gap-xs px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">
+                      <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volume_up</span>
+                      <span>READ ALOUD</span>
+                    </button>
+                  </div>
                 </header>
                 <p class="font-label text-label-sm uppercase opacity-65 mb-md pb-sm border-b border-ink">CLICK ANY WORD TO INSPECT DEFINITION &amp; SAVE</p>
                 <div id="reader-body" class="flex flex-wrap items-end gap-x-md gap-y-lg leading-relaxed"></div>
@@ -1724,6 +1769,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (activeStudyMode === 'flashcards') renderFlashcard();
         if (activeStudyMode === 'cloze') renderCloze();
         if (activeStudyMode === 'audio') renderAudioQuiz();
+        if (activeStudyMode === 'examples') renderExamples();
       }
 
       function renderSavedBank() {
@@ -1822,7 +1868,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           else backFace.setAttribute('aria-hidden', 'true');
           backFace.inert = !flashcardFlipped;
         }
-        renderSentenceAi(w);
       }
 
       function renderCloze() {
@@ -1962,9 +2007,24 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         });
 
         renderPassageAi();
+        renderPassageSource();
 
         const story = activeStory();
-        if (!story) return;
+        const deleteBtn = document.getElementById('reader-delete-btn');
+        if (!story) {
+          // Every story removed (not reachable with static stories present, but
+          // a delete must still leave a valid reader rather than stale text).
+          if (deleteBtn) deleteBtn.classList.add('hidden');
+          document.getElementById('reader-hsk-tag').textContent = 'NO STORY SELECTED';
+          document.getElementById('reader-title').textContent = '';
+          document.getElementById('reader-english').textContent = '';
+          document.getElementById('reader-body').textContent = '';
+          document.getElementById('btn-mark-read').textContent = 'MARK STORY READ';
+          return;
+        }
+        // Only session-generated passages may be deleted; static stories have
+        // no persisted creation path and keep their list entry forever.
+        if (deleteBtn) deleteBtn.classList.toggle('hidden', !story.generated);
         document.getElementById('reader-hsk-tag').textContent = `HSK-0${story.hsk} // STORY`;
         document.getElementById('reader-title').textContent = story.title;
         document.getElementById('reader-english').textContent = story.english;
@@ -3441,10 +3501,21 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       // the server contract. No provider key ever exists in this file.
       // ============================================================
       const AI_FUNCTION_PATH = '/functions/v1/ai-generate';
-      const AI_MAX_REQUEST_BYTES = 2048;
+      // Mirrors contract.mjs: the Edge Function accepts a 32 KB body (a passage
+      // carries up to 20 saved-word contexts) and a 2 KB minimum guard no longer
+      // applies to batches.
+      const AI_MAX_REQUEST_BYTES = 32768;
       const AI_MAX_RESPONSE_CHARS = 65536;
       const AI_TIMEOUT_MS = 20000;
-      const AI_MAX_TEXT_CHARS = 400;
+      const AI_MAX_TEXT_CHARS = 800;
+      const AI_MAX_CONTEXT_CHARS = 100;
+      const AI_MAX_SAVED_WORDS = 20;
+      // Passage sentence counts and Han bands mirror contract.PASSAGE_PLAN.
+      const AI_PASSAGE_PLAN = {
+        small: { sentences: 5, min: 80, max: 200 },
+        average: { sentences: 8, min: 130, max: 330 },
+        big: { sentences: 12, min: 190, max: 500 }
+      };
       // Han ranges and punctuation allowances mirror contract.mjs exactly.
       const AI_HAN_SOURCE = '\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff';
       const AI_HAN_RE = new RegExp('[' + AI_HAN_SOURCE + ']');
@@ -3462,10 +3533,25 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       // `settled` counts applied responses (success or failure) so a caller can
       // tell a fresh result from the previous one by value instead of by timing.
       const aiState = {
-        sentence: { status: 'idle', seq: 0, settled: 0, wordId: null, hskLevel: 0, item: null, error: '' },
+        // `examples` backs the AI EXAMPLES tab: one word, a batch of 1..5
+        // validated sentences. `items` is always an array so a future batch
+        // endpoint needs no UI change; a legacy single-item response becomes a
+        // one-element batch and is reported as PARTIAL instead of pretending.
+        examples: {
+          status: 'idle', seq: 0, settled: 0, wordId: null, word: null,
+          hskLevel: 0, count: 0, requested: 0, items: [], legacy: false, error: ''
+        },
         cloze: { status: 'idle', seq: 0, settled: 0, wordId: null, hskLevel: 0, item: null, error: '' },
-        passage: { status: 'idle', seq: 0, settled: 0, storyId: null, hskLevel: 0, error: '' }
+        passage: {
+          status: 'idle', seq: 0, settled: 0, storyId: null, hskLevel: 0, error: '',
+          size: 'small', deleted: 0
+        }
       };
+      const AI_EXAMPLE_COUNTS = [3, 4, 5];
+      const AI_EXAMPLES_RANDOM = '__random__';
+      const AI_PASSAGE_SIZES = ['small', 'average', 'big'];
+      let examplesWordChoice = AI_EXAMPLES_RANDOM;
+      let examplesCountChoice = 3;
       // Session-only generated stories and their read markers. Never written to
       // localStorage and never added to state.readStoryIds.
       const GENERATED_STORIES = [];
@@ -3480,8 +3566,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return (value.match(AI_HAN_GLOBAL_RE) || []).length;
       }
 
-      function aiSentenceBand(task, hskLevel) {
-        if (task === 'passage') return [80, 200];
+      function aiSentenceBand(task, hskLevel, size) {
+        if (task === 'passage') {
+          const plan = AI_PASSAGE_PLAN[size] || AI_PASSAGE_PLAN.small;
+          return [plan.min, plan.max];
+        }
         return hskLevel <= 3 ? [8, 15] : [12, 25];
       }
 
@@ -3532,7 +3621,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       // Client-side mirror of contract.validateAiOutput. Returns
       // { ok:true, item } or { ok:false, reason } with a bounded reason code.
-      function aiValidateItem(task, hskLevel, parsed, targetHanzi) {
+      function aiValidateItem(task, hskLevel, parsed, targetHanzi, size) {
         if (task !== 'sentence' && task !== 'cloze' && task !== 'passage') {
           return { ok: false, reason: 'bad_task' };
         }
@@ -3542,7 +3631,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           return { ok: false, reason: 'not_object' };
         }
-        const band = aiSentenceBand(task, hskLevel);
+        const band = aiSentenceBand(task, hskLevel, size);
         const hanzi = aiText(parsed.hanzi);
         if (hanzi === '') return { ok: false, reason: 'hanzi_missing' };
         if (hanzi.length > AI_MAX_TEXT_CHARS) return { ok: false, reason: 'hanzi_too_long' };
@@ -3551,6 +3640,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (count < band[0] || count > band[1]) return { ok: false, reason: 'length_out_of_band' };
 
         if (task === 'passage') {
+          const expectedSentences = size === 'big' ? 12 : size === 'average' ? 8 : 5;
+          if (aiCountSentences(hanzi) !== expectedSentences) {
+            return { ok: false, reason: 'sentence_count_mismatch' };
+          }
           const title = aiText(parsed.title);
           if (title === '' || title.length > 60) return { ok: false, reason: 'title_missing' };
           if (!aiIsChineseOnly(title)) return { ok: false, reason: 'title_not_chinese' };
@@ -3682,10 +3775,74 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           const code = typeof payload.error === 'string' && payload.error ? payload.error : 'generation_failed';
           return { ok: false, error: code };
         }
-        const target = request.task === 'passage' ? null : request.hanzi;
-        const verdict = aiValidateItem(request.task, request.hsk_level, payload.item, target);
+        if (request.task === 'passage') {
+          const size = AI_PASSAGE_SIZES.indexOf(request.size) !== -1 ? request.size : 'small';
+          const verdict = aiValidateItem(request.task, request.hsk_level, payload.item, null, size);
+          if (!verdict.ok) return { ok: false, error: 'bad_item', reason: verdict.reason };
+          return { ok: true, item: verdict.item, cached: payload.cached === true, usedWordIds: readUsedWordIds(payload) };
+        }
+        // Batch-aware sentence handling (AI EXAMPLES tab). `payload.items` (server
+        // batch) is preferred; the current single `payload.item` envelope is
+        // accepted so the tab works before the batch endpoint lands. Every entry
+        // must pass the same mirror validation; one bad entry rejects the whole
+        // batch rather than showing a half-valid set.
+        if (request.task === 'sentence') {
+          const requested = clampExampleCount(request.count);
+          // Batch envelope: all-or-nothing. The server validates exactly
+          // `count` distinct items, so a short or long array is a broken
+          // response, never a partial set to display.
+          if (Array.isArray(payload.items)) {
+            if (payload.items.length !== requested) {
+              return { ok: false, error: 'bad_item', reason: 'items_count_mismatch' };
+            }
+            const items = [];
+            const seen = new Set();
+            for (let i = 0; i < payload.items.length; i++) {
+              const verdict = aiValidateItem(request.task, request.hsk_level, payload.items[i], request.hanzi);
+              if (!verdict.ok) return { ok: false, error: 'bad_item', reason: verdict.reason };
+              if (seen.has(verdict.item.hanzi)) return { ok: false, error: 'bad_item', reason: 'duplicate_sentence' };
+              seen.add(verdict.item.hanzi);
+              items.push(verdict.item);
+            }
+            return { ok: true, items: items, requested: requested, legacy: false, cached: payload.cached === true };
+          }
+          // Legacy single-item envelope (server before batch support): still
+          // usable, but flagged so the UI can say it is one sentence, not N.
+          if (payload.item && typeof payload.item === 'object') {
+            const verdict = aiValidateItem(request.task, request.hsk_level, payload.item, request.hanzi);
+            if (!verdict.ok) return { ok: false, error: 'bad_item', reason: verdict.reason };
+            return { ok: true, items: [verdict.item], requested: requested, legacy: true, cached: payload.cached === true };
+          }
+          return { ok: false, error: 'bad_response' };
+        }
+        const verdict = aiValidateItem(request.task, request.hsk_level, payload.item, request.hanzi);
         if (!verdict.ok) return { ok: false, error: 'bad_item', reason: verdict.reason };
         return { ok: true, item: verdict.item, cached: payload.cached === true };
+      }
+
+      // used_word_ids is optional server metadata: which saved words the
+      // passage actually used. The Edge Function attaches it to the item
+      // payload (`item.used_word_ids`), so both levels are checked. Anything
+      // but a bounded array of id strings is ignored, never trusted for layout.
+      function readUsedWordIds(payload) {
+        const source = Array.isArray(payload.used_word_ids)
+          ? payload.used_word_ids
+          : (payload.item && Array.isArray(payload.item.used_word_ids) ? payload.item.used_word_ids : null);
+        if (!source) return [];
+        const out = [];
+        source.forEach(function (id) {
+          if (typeof id === 'string' && id !== '' && id.length <= 200 && out.indexOf(id) === -1) out.push(id);
+        });
+        return out;
+      }
+
+      function clampExampleCount(value) {
+        const n = Math.floor(Number(value));
+        return AI_EXAMPLE_COUNTS.indexOf(n) !== -1 ? n : 3;
+      }
+
+      function aiErrorKind(error) {
+        return error === 'cap_reached' ? 'cap' : 'error';
       }
 
       function aiStatusMessage(task, verb) {
@@ -3695,106 +3852,230 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return 'USING SAVED ' + verb;
       }
 
-      function aiErrorKind(error) {
-        return error === 'cap_reached' ? 'cap' : 'error';
-      }
-
       function aiSetButton(btn, disabled, label) {
         if (!btn) return;
         btn.disabled = !!disabled;
         btn.textContent = label;
       }
 
-      // ---- sentence task (flashcard panel) ----
+      // ---- examples task (AI EXAMPLES panel) ----
 
-      function aiFlashcardWord() {
-        const words = getSavedWords();
+      // The selector lists only the words actually in the deck; RANDOM is the
+      // default and is resolved to one concrete saved word at click time, so
+      // what the user sees is always the word the request was built from.
+      function aiExamplesWords() {
+        return getSavedWords();
+      }
+
+      function aiExamplesSelectedWord() {
+        const words = aiExamplesWords();
         if (!words.length) return null;
-        const idx = ((flashcardIndex % words.length) + words.length) % words.length;
-        return { word: words[idx], words: words };
+        if (examplesWordChoice === AI_EXAMPLES_RANDOM) return null;
+        return words.find(function (w) { return w.id === examplesWordChoice; }) || null;
       }
 
-      function renderSentenceAi(w) {
-        const st = aiState.sentence;
-        const btn = document.getElementById('fc-ai-btn');
-        const hanziEl = document.getElementById('fc-ai-hanzi');
-        const pinyinEl = document.getElementById('fc-ai-pinyin');
-        const enEl = document.getElementById('fc-ai-en');
-        const statusEl = document.getElementById('fc-ai-status');
-        if (!statusEl) return;
-
-        if (!w) {
-          if (hanziEl) hanziEl.classList.add('hidden');
-          if (pinyinEl) pinyinEl.classList.add('hidden');
-          if (enEl) enEl.classList.add('hidden');
-          statusEl.textContent = 'USING SAVED EXAMPLE';
-          aiSetButton(btn, false, 'GENERATE');
-          return;
-        }
-
-        // A different card invalidates any in-flight sentence for the old word.
-        if (st.wordId !== w.id) {
-          st.seq += 1;
-          st.status = 'idle';
-          st.item = null;
-          st.error = '';
-          st.wordId = w.id;
-        }
-
-        const showItem = st.status === 'ready' && st.item && st.wordId === w.id;
-        if (showItem) {
-          if (hanziEl) { hanziEl.textContent = st.item.hanzi; hanziEl.classList.remove('hidden'); }
-          if (pinyinEl) { pinyinEl.textContent = st.item.pinyin; pinyinEl.classList.remove('hidden'); }
-          if (enEl) { enEl.textContent = st.item.en || st.item.meaning; enEl.classList.remove('hidden'); }
-          statusEl.textContent = 'AI EXAMPLE // ' + hskTag(st.hskLevel);
-          aiSetButton(btn, false, 'GENERATE');
-          return;
-        }
-        if (hanziEl) hanziEl.classList.add('hidden');
-        if (pinyinEl) pinyinEl.classList.add('hidden');
-        if (enEl) enEl.classList.add('hidden');
-        if (st.status === 'loading' && st.wordId === w.id) {
-          statusEl.textContent = 'GENERATING EXAMPLE…';
-          aiSetButton(btn, true, 'LOADING…');
-          return;
-        }
-        statusEl.textContent = aiStatusMessage('sentence', 'EXAMPLE');
-        aiSetButton(btn, false, 'GENERATE');
+      function aiExamplesRandomWord(words) {
+        if (!words.length) return null;
+        return words[Math.floor(Math.random() * words.length)];
       }
 
-      async function aiGenerateSentence() {
-        const current = aiFlashcardWord();
-        if (!current) return;
-        const w = current.word;
-        const hsk = clampHsk(w.hsk || state.hskLevel);
-        const st = aiState.sentence;
+      function aiExamplesStatusText(st, word) {
+        // This tab has no static sentence to fall back to, so the shared
+        // "USING SAVED CONTENT" copy would be a lie here.
+        if (st.status === 'cap') return 'AI DAILY LIMIT REACHED — TRY AGAIN LATER';
+        if (st.status === 'error') return 'AI UNAVAILABLE — NO EXAMPLES SHOWN';
+        if (st.status === 'loading') {
+          return 'GENERATING ' + st.requested + ' SENTENCE' + (st.requested === 1 ? '' : 'S') + '…';
+        }
+        if (st.status === 'ready') {
+          const base = 'AI EXAMPLES // ' + hskTag(st.hskLevel) + ' // ';
+          if (st.items.length === st.requested && !st.legacy) {
+            return base + st.items.length + ' OF ' + st.requested;
+          }
+          // Honest partial state: the server answered with fewer usable
+          // sentences than requested (legacy single-item envelope included).
+          return base + st.items.length + ' OF ' + st.requested + ' — SERVER RETURNED FEWER';
+        }
+        if (!word) return 'RANDOM — THE WORD IS CHOSEN WHEN YOU GENERATE';
+        return 'READY — GENERATE EXAMPLES FOR THIS WORD';
+      }
+
+      function aiExamplesSetSource(word) {
+        const wrap = document.getElementById('examples-source');
+        const hanziEl = document.getElementById('examples-source-hanzi');
+        const pinyinEl = document.getElementById('examples-source-pinyin');
+        const meaningEl = document.getElementById('examples-source-meaning');
+        if (!wrap || !hanziEl || !pinyinEl || !meaningEl) return;
+        if (!word) {
+          hanziEl.textContent = '';
+          pinyinEl.textContent = '';
+          meaningEl.textContent = '';
+          wrap.classList.add('hidden');
+          wrap.classList.remove('flex');
+          return;
+        }
+        hanziEl.textContent = word.hanzi;
+        pinyinEl.textContent = word.pinyin || '';
+        meaningEl.textContent = word.meaning || '';
+        wrap.classList.remove('hidden');
+        wrap.classList.add('flex');
+      }
+
+      function aiExamplesRenderResults(st) {
+        const root = document.getElementById('examples-results');
+        if (!root) return;
+        root.textContent = '';
+        if (st.status !== 'ready') return;
+        st.items.forEach(function (item, idx) {
+          const card = document.createElement('article');
+          card.className = 'border border-ink bg-paper text-ink p-md flex flex-col gap-xs';
+          const head = document.createElement('div');
+          head.className = 'flex items-center justify-between gap-sm border-b border-ink pb-xs';
+          const num = document.createElement('span');
+          num.className = 'font-label text-label-sm uppercase';
+          num.textContent = 'SENTENCE ' + (idx + 1) + ' / ' + st.requested;
+          const tag = document.createElement('span');
+          tag.className = 'font-label text-label-sm uppercase opacity-60';
+          tag.textContent = hskTag(st.hskLevel);
+          head.appendChild(num);
+          head.appendChild(tag);
+          const hanzi = document.createElement('p');
+          hanzi.className = 'hanzi-font text-title-md text-ink leading-snug';
+          hanzi.textContent = item.hanzi;
+          const pinyin = document.createElement('p');
+          pinyin.className = 'font-label text-label-md uppercase text-ink opacity-80';
+          pinyin.textContent = item.pinyin;
+          card.appendChild(head);
+          card.appendChild(hanzi);
+          card.appendChild(pinyin);
+          if (item.en) {
+            const en = document.createElement('p');
+            en.className = 'font-body text-body-md text-ink opacity-75';
+            en.textContent = item.en;
+            card.appendChild(en);
+          }
+          root.appendChild(card);
+        });
+      }
+
+      // Rebuilds the two selects only when their option sets change, so a
+      // re-render cannot yank the option a user is currently picking.
+      let examplesWordOptionKey = '';
+      function renderExamplesSelectors() {
+        const wordSel = document.getElementById('examples-word-select');
+        const countSel = document.getElementById('examples-count-select');
+        if (!wordSel || !countSel) return;
+        const words = aiExamplesWords();
+        const key = words.map(function (w) { return w.id; }).join(',');
+        if (key !== examplesWordOptionKey) {
+          examplesWordOptionKey = key;
+          wordSel.textContent = '';
+          const randomOpt = document.createElement('option');
+          randomOpt.value = AI_EXAMPLES_RANDOM;
+          randomOpt.textContent = 'RANDOM (DEFAULT)';
+          wordSel.appendChild(randomOpt);
+          words.forEach(function (w) {
+            const opt = document.createElement('option');
+            opt.value = w.id;
+            opt.textContent = w.hanzi + ' — ' + (w.pinyin || '') + ' — ' + (w.meaning || '');
+            wordSel.appendChild(opt);
+          });
+        }
+        // A remembered word that is no longer saved silently falls back to RANDOM.
+        if (examplesWordChoice !== AI_EXAMPLES_RANDOM && !words.some(function (w) { return w.id === examplesWordChoice; })) {
+          examplesWordChoice = AI_EXAMPLES_RANDOM;
+        }
+        wordSel.value = examplesWordChoice;
+        countSel.value = String(examplesCountChoice);
+      }
+
+      function renderExamples() {
+        const words = aiExamplesWords();
+        const isEmpty = words.length === 0;
+        // The deck can change while a batch is on screen (a saved word removed
+        // in the bank or by a remote pull). Sentences are only meaningful for a
+        // word that is still saved, so that state is dropped instead of being
+        // shown under a word the deck no longer has.
+        const st = aiState.examples;
+        if (st.word && !words.some(function (w) { return w.id === st.word.id; })) {
+          aiExamplesInvalidate();
+        }
+        setPanelEmpty('examples-inner', 'examples-empty', isEmpty);
+        renderExamplesSelectors();
+
+        const statusEl = document.getElementById('examples-status');
+        const btn = document.getElementById('examples-generate-btn');
+        const selected = aiExamplesSelectedWord();
+        // After any click the word on screen is the one the request was built
+        // from (RANDOM included) — even when it failed, so the user can see
+        // which word was attempted. Only a fresh/cleared selection falls back
+        // to the live selector value.
+        const shownWord = st.word || selected;
+        aiExamplesSetSource(isEmpty ? null : shownWord);
+        aiExamplesRenderResults(st);
+        if (statusEl) statusEl.textContent = isEmpty ? 'NO SAVED WORDS' : aiExamplesStatusText(st, shownWord);
+        const loading = st.status === 'loading';
+        aiSetButton(btn, isEmpty || loading, loading ? 'LOADING…' : 'GENERATE');
+      }
+
+      function aiExamplesInvalidate() {
+        const st = aiState.examples;
+        st.seq += 1;
+        st.status = 'idle';
+        st.items = [];
+        st.legacy = false;
+        st.error = '';
+        st.word = null;
+        st.wordId = null;
+        st.count = 0;
+        st.requested = 0;
+      }
+
+      async function aiGenerateExamples() {
+        const words = aiExamplesWords();
+        if (!words.length) return;
+        // RANDOM resolves to one concrete saved word HERE, at click time.
+        const word = examplesWordChoice === AI_EXAMPLES_RANDOM
+          ? aiExamplesRandomWord(words)
+          : (words.find(function (w) { return w.id === examplesWordChoice; }) || null);
+        if (!word) return;
+        const count = AI_EXAMPLE_COUNTS.indexOf(examplesCountChoice) !== -1 ? examplesCountChoice : 3;
+        const hsk = clampHsk(word.hsk || state.hskLevel);
+        const st = aiState.examples;
         const seq = ++st.seq;
         st.status = 'loading';
-        st.wordId = w.id;
+        st.word = word;
+        st.wordId = word.id;
         st.hskLevel = hsk;
-        st.item = null;
+        st.count = count;
+        st.requested = count;
+        st.items = [];
         st.error = '';
-        renderSentenceAi(w);
+        renderExamples();
 
         const res = await aiGenerate({
           task: 'sentence',
           hsk_level: hsk,
-          word_id: w.id,
-          hanzi: w.hanzi,
-          pinyin: w.pinyin || '',
-          meaning: w.meaning || ''
+          word_id: word.id,
+          hanzi: word.hanzi,
+          pinyin: word.pinyin || '',
+          meaning: word.meaning || '',
+          count: count
         });
+        // Any word/count/tab/session change bumped seq and owns the panel now.
         if (seq !== st.seq) return;
         if (res.ok) {
           st.status = 'ready';
-          st.item = res.item;
+          st.items = res.items;
+          st.legacy = res.legacy === true;
         } else {
+          // All-or-nothing: a rejected batch never paints a partial guess.
           st.status = aiErrorKind(res.error);
+          st.items = [];
           st.error = res.error;
         }
         st.settled += 1;
-        const again = aiFlashcardWord();
-        if (again && again.word.id === w.id) renderSentenceAi(again.word);
+        renderExamples();
       }
 
       // ---- cloze task (cloze panel) ----
@@ -3894,6 +4175,54 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return topic || '日常生活';
       }
 
+      // A passage must be written around the learner's own vocabulary. Send a
+      // bounded slice of the saved deck (id + hanzi/pinyin/meaning only) so the
+      // server can anchor the text; the response may echo which ids it used.
+      function aiPassageWordContext() {
+        const words = getSavedWords().slice(0, AI_MAX_SAVED_WORDS);
+        const out = [];
+        words.forEach(function (w) {
+          const hanzi = typeof w.hanzi === 'string' ? w.hanzi.trim() : '';
+          if (hanzi === '') return;
+          const pinyin = typeof w.pinyin === 'string' ? w.pinyin.trim() : '';
+          const meaning = typeof w.meaning === 'string' ? w.meaning.trim() : '';
+          // Server bounds: hanzi/pinyin/meaning <= 100 chars each. An entry that
+          // cannot fit is skipped rather than sent to be rejected wholesale.
+          if (hanzi.length > AI_MAX_CONTEXT_CHARS || pinyin.length > AI_MAX_CONTEXT_CHARS) return;
+          out.push({
+            word_id: String(w.id).slice(0, 200),
+            hanzi: hanzi,
+            pinyin: pinyin,
+            meaning: meaning.slice(0, AI_MAX_CONTEXT_CHARS)
+          });
+        });
+        return out;
+      }
+
+      function aiPassageSizeChoice() {
+        const sel = document.getElementById('reader-size-select');
+        const raw = sel && typeof sel.value === 'string' ? sel.value : '';
+        return AI_PASSAGE_SIZES.indexOf(raw) !== -1 ? raw : 'small';
+      }
+
+      function aiBodyBytes(value) {
+        const text = JSON.stringify(value);
+        try { return new TextEncoder().encode(text).length; }
+        catch (e) { return text.length; }
+      }
+
+      // Safety net for the 32 KB body cap: drop trailing saved words until the
+      // exact request we will send fits. The trimmed list is what the UI reports
+      // as "requested", so the label can never overstate the request.
+      function aiFitPassageWords(base, words) {
+        let list = words.slice();
+        const build = function (arr) { return Object.assign({}, base, { words: arr }); };
+        while (list.length > 0 && aiBodyBytes(build(list)) > AI_MAX_REQUEST_BYTES) {
+          list = list.slice(0, list.length - 1);
+        }
+        return list;
+      }
+
       // Split a generated passage into sentences, keeping their CJK punctuation.
       // Mirrors aiCountSentences closely enough that a length mismatch is
       // detectable and treated as unusable rather than misaligned.
@@ -3952,7 +4281,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return tokens;
       }
 
-      function aiBuildGeneratedStory(item, hskLevel) {
+      function aiBuildGeneratedStory(item, hskLevel, usedWordIds) {
         const sentences = aiSplitPassageSentences(item.hanzi);
         if (sentences.length !== item.pinyin_lines.length || sentences.length === 0) return null;
         const groups = sentences.map(function (sentence) {
@@ -3966,7 +4295,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           english: item.en,
           generated: true,
           sentences: groups,
-          pinyinLines: item.pinyin_lines.slice()
+          pinyinLines: item.pinyin_lines.slice(),
+          // Source words this passage was requested with, plus the subset the
+          // server reported using (when it reports one). Display-only.
+          requestedWordIds: usedWordIds.requested.slice(),
+          usedWordIds: usedWordIds.used.slice()
         };
       }
 
@@ -4030,7 +4363,20 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           return;
         }
         if (st.status === 'ready') {
-          statusEl.textContent = 'AI PASSAGE // ' + hskTag(st.hskLevel) + ' // SESSION ONLY';
+          const shown = GENERATED_STORIES.find(function (s) { return s.id === activeStoryId; });
+          if (!shown) {
+            // The user moved to a static story: the AI banner belongs to a
+            // generated passage that is no longer on screen.
+            statusEl.textContent = '';
+            aiSetButton(btn, false, 'GENERATE PASSAGE');
+            return;
+          }
+          const usedCount = shown.usedWordIds ? shown.usedWordIds.length : 0;
+          const requestedCount = shown.requestedWordIds ? shown.requestedWordIds.length : 0;
+          let suffix = '';
+          if (usedCount > 0) suffix = ' // ' + usedCount + ' OF ' + requestedCount + ' SAVED WORDS';
+          else if (requestedCount > 0) suffix = ' // ' + requestedCount + ' SAVED WORDS ASKED';
+          statusEl.textContent = 'AI PASSAGE // ' + hskTag(shown.hsk) + ' // SESSION ONLY' + suffix;
           aiSetButton(btn, false, 'GENERATE PASSAGE');
           return;
         }
@@ -4038,21 +4384,72 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         aiSetButton(btn, false, 'GENERATE PASSAGE');
       }
 
+      function renderPassageSource() {
+        const wrap = document.getElementById('reader-ai-source');
+        if (!wrap) return;
+        wrap.textContent = '';
+        const story = activeStory();
+        // Source chips are per-story: whichever generated passage is on screen
+        // reports its own requested/used saved words, resolved against the live
+        // deck so an id that is no longer saved renders nothing.
+        if (!story || !story.generated) {
+          wrap.classList.add('hidden');
+          wrap.classList.remove('flex');
+          return;
+        }
+        const requestedIds = Array.isArray(story.requestedWordIds) ? story.requestedWordIds : [];
+        const usedIds = Array.isArray(story.usedWordIds) ? story.usedWordIds : [];
+        const resolve = function (id) { return DICTIONARY.find(function (w) { return w.id === id; }) || null; };
+        const requested = requestedIds.map(resolve).filter(Boolean);
+        const used = usedIds.map(resolve).filter(Boolean);
+        const confirmed = used.length > 0;
+        const shown = confirmed ? used : requested;
+        if (shown.length === 0) {
+          wrap.classList.add('hidden');
+          wrap.classList.remove('flex');
+          return;
+        }
+        const label = document.createElement('span');
+        label.className = 'font-label text-label-sm uppercase opacity-70';
+        label.textContent = confirmed
+          ? 'SAVED WORDS USED // ' + used.length + ' OF ' + requested.length
+          : 'SAVED WORDS REQUESTED // ' + requested.length;
+        wrap.appendChild(label);
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap gap-xs';
+        shown.forEach(function (w) {
+          const chip = document.createElement('span');
+          chip.className = 'inline-flex items-baseline gap-xs px-sm py-xs border border-ink font-label text-label-sm uppercase';
+          const hanzi = document.createElement('span');
+          hanzi.className = 'hanzi-font text-title-md';
+          hanzi.textContent = w.hanzi;
+          const pinyin = document.createElement('span');
+          pinyin.className = 'opacity-70';
+          pinyin.textContent = w.pinyin || '';
+          chip.appendChild(hanzi);
+          chip.appendChild(pinyin);
+          row.appendChild(chip);
+        });
+        wrap.appendChild(row);
+        wrap.classList.remove('hidden');
+        wrap.classList.add('flex', 'flex-col');
+      }
+
       async function aiGeneratePassage() {
         const story = activeStory();
         const hsk = clampHsk(state.hskLevel);
         const st = aiState.passage;
         const seq = ++st.seq;
+        const size = aiPassageSizeChoice();
+        const base = { task: 'passage', hsk_level: hsk, topic: aiStoryTopic(story), size: size };
+        const wordContext = aiFitPassageWords(base, aiPassageWordContext());
         st.status = 'loading';
         st.hskLevel = hsk;
+        st.size = size;
         st.error = '';
         renderPassageAi();
 
-        const res = await aiGenerate({
-          task: 'passage',
-          hsk_level: hsk,
-          topic: aiStoryTopic(story)
-        });
+        const res = await aiGenerate(Object.assign({}, base, { words: wordContext }));
         if (seq !== st.seq) return;
         if (!res.ok) {
           st.status = aiErrorKind(res.error);
@@ -4061,7 +4458,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           renderPassageAi();
           return;
         }
-        const generated = aiBuildGeneratedStory(res.item, hsk);
+        const usedWords = res.usedWordIds.filter(function (id) {
+          return wordContext.some(function (w) { return w.word_id === id; });
+        });
+        const generated = aiBuildGeneratedStory(res.item, hsk, {
+          requested: wordContext.map(function (w) { return w.word_id; }),
+          used: usedWords
+        });
         if (!generated) {
           st.status = 'error';
           st.error = 'unusable_item';
@@ -4077,17 +4480,43 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         renderReadingView();
       }
 
+      // Deleting a generated passage is session-only: the story leaves the list,
+      // its read marker is dropped and the reader falls back to a story that
+      // still exists. Static stories never expose this control.
+      function aiDeleteGeneratedStory(storyId) {
+        const story = GENERATED_STORIES.find(function (s) { return s.id === storyId; });
+        if (!story) return;
+        const idx = GENERATED_STORIES.indexOf(story);
+        if (idx !== -1) GENERATED_STORIES.splice(idx, 1);
+        generatedReadIds.delete(storyId);
+        const st = aiState.passage;
+        st.deleted += 1;
+        // Deleting is a session change: any in-flight passage is abandoned so a
+        // late reply cannot resurrect content the user just cleared.
+        st.seq += 1;
+        st.status = 'idle';
+        st.storyId = null;
+        st.error = '';
+        if (activeStoryId === storyId) {
+          const remaining = allStories();
+          activeStoryId = remaining.length ? remaining[remaining.length - 1].id : null;
+        }
+        renderReadingView();
+      }
+
       // Debug/verification surface: status summaries only, never item payloads
       // (those are already on screen) and never secrets. `settled` is a
       // monotonic response counter that lets a caller await one specific reply.
       window.__kiroshiAI = {
         getState: function () {
           return {
-            sentence: {
-              status: aiState.sentence.status,
-              wordId: aiState.sentence.wordId,
-              hasItem: !!aiState.sentence.item,
-              settled: aiState.sentence.settled
+            examples: {
+              status: aiState.examples.status,
+              wordId: aiState.examples.wordId,
+              count: aiState.examples.count,
+              itemCount: aiState.examples.items.length,
+              requested: aiState.examples.requested,
+              settled: aiState.examples.settled
             },
             cloze: {
               status: aiState.cloze.status,
@@ -4098,14 +4527,17 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             passage: {
               status: aiState.passage.status,
               storyId: aiState.passage.storyId,
+              size: aiState.passage.size,
               generatedCount: GENERATED_STORIES.length,
+              generatedIds: GENERATED_STORIES.map(function (s) { return s.id; }),
+              deletedCount: aiState.passage.deleted,
               settled: aiState.passage.settled
             },
             generatedReadIds: Array.from(generatedReadIds)
           };
         },
         generate: function (task) {
-          if (task === 'sentence') return aiGenerateSentence();
+          if (task === 'examples' || task === 'sentence') return aiGenerateExamples();
           if (task === 'cloze') return aiGenerateCloze();
           if (task === 'passage') return aiGeneratePassage();
           return Promise.resolve();
@@ -4164,7 +4596,46 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         else renderDictionary();
         saveState();
       }));
-      document.querySelectorAll('.study-tab').forEach(tab => tab.addEventListener('click', () => { activeStudyMode = tab.getAttribute('data-study-mode'); renderSavedView(); }));
+      document.querySelectorAll('.study-tab').forEach(tab => tab.addEventListener('click', () => {
+        const next = tab.getAttribute('data-study-mode');
+        // Leaving the AI EXAMPLES tab abandons any in-flight batch so a late
+        // reply cannot paint into a panel the user has navigated away from.
+        if (next !== 'examples' && aiState.examples.status === 'loading') aiExamplesInvalidate();
+        activeStudyMode = next;
+        renderSavedView();
+      }));
+      const examplesWordSelect = document.getElementById('examples-word-select');
+      if (examplesWordSelect) examplesWordSelect.addEventListener('change', () => {
+        examplesWordChoice = examplesWordSelect.value || AI_EXAMPLES_RANDOM;
+        // A selection change owns the panel: drop the previous batch and any
+        // in-flight request rather than showing sentences for another word.
+        aiExamplesInvalidate();
+        renderExamples();
+      });
+      const examplesCountSelect = document.getElementById('examples-count-select');
+      if (examplesCountSelect) examplesCountSelect.addEventListener('change', () => {
+        const n = clampExampleCount(examplesCountSelect.value);
+        examplesCountChoice = n;
+        aiExamplesInvalidate();
+        renderExamples();
+      });
+      const examplesGenerateBtn = document.getElementById('examples-generate-btn');
+      if (examplesGenerateBtn) examplesGenerateBtn.addEventListener('click', () => { aiGenerateExamples(); });
+      const readerSizeSelect = document.getElementById('reader-size-select');
+      if (readerSizeSelect) readerSizeSelect.addEventListener('change', () => {
+        // Size is sent with the next explicit click only; the change itself
+        // abandons any in-flight passage so it cannot paint under a new size.
+        if (aiState.passage.status === 'loading') {
+          aiState.passage.seq += 1;
+          aiState.passage.status = 'idle';
+          renderPassageAi();
+        }
+      });
+      const readerDeleteBtn = document.getElementById('reader-delete-btn');
+      if (readerDeleteBtn) readerDeleteBtn.addEventListener('click', () => {
+        const story = activeStory();
+        if (story && story.generated) aiDeleteGeneratedStory(story.id);
+      });
       document.querySelectorAll('.saved-filter-btn').forEach(btn => btn.addEventListener('click', () => { savedFilter = btn.getAttribute('data-saved-filter'); renderSavedBank(); }));
 
       function flipCard() { flashcardFlipped = !flashcardFlipped; renderFlashcard(); }
@@ -4209,8 +4680,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       document.getElementById('cloze-next-btn').addEventListener('click', () => { clozeIndex++; renderCloze(); });
       const clozeAiBtn = document.getElementById('cloze-ai-btn');
       if (clozeAiBtn) clozeAiBtn.addEventListener('click', () => { aiGenerateCloze(); });
-      const fcAiBtn = document.getElementById('fc-ai-btn');
-      if (fcAiBtn) fcAiBtn.addEventListener('click', (e) => { e.stopPropagation(); aiGenerateSentence(); });
       const readerAiBtn = document.getElementById('reader-ai-btn');
       if (readerAiBtn) readerAiBtn.addEventListener('click', () => { aiGeneratePassage(); });
 
@@ -4426,6 +4895,23 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         rebuildDictionary();
         lastSnap = snapshotOf(state);
         closeWordDrawer();
+        // A session/account swap invalidates every in-flight generation: a
+        // reply for the previous deck must never paint into the new one.
+        aiExamplesInvalidate();
+        examplesWordChoice = AI_EXAMPLES_RANDOM;
+        examplesWordOptionKey = '';
+        aiState.passage.seq += 1;
+        aiState.passage.status = 'idle';
+        aiState.passage.storyId = null;
+        // Passages were generated from the OUTGOING deck's saved words, so the
+        // incoming scope must not inherit them (or their read markers).
+        GENERATED_STORIES.length = 0;
+        generatedReadIds.clear();
+        if (typeof activeStoryId === 'string' && activeStoryId.indexOf('gen_') === 0) {
+          activeStoryId = STORIES[0].id;
+        }
+        aiState.cloze.seq += 1;
+        aiState.cloze.status = 'idle';
         setView(state.activeView || 'dashboard');
         updateHeaderBadges();
         hydrateSavedRemoteWords();

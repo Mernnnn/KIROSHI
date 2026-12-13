@@ -22,9 +22,23 @@ export const MAX_WORD_ID_CHARS = 200;
 export const MAX_TOPIC_CHARS = 60;
 export const MAX_USER_ID_CHARS = 100;
 export const MAX_CONTEXT_CHARS = 100;
-export const MAX_HANZI_CHARS = 400;
-export const MAX_TEXT_CHARS = 400;
-export const MAX_REQUEST_BYTES = 2048;
+export const MAX_HANZI_CHARS = 800;
+export const MAX_TEXT_CHARS = 800;
+export const MAX_REQUEST_BYTES = 32768;
+export const MAX_SAVED_WORDS = 20;
+
+// Sentence batches: default single item, or an explicit batch of 3-5.
+export const BATCH_MIN = 3;
+export const BATCH_MAX = 5;
+
+// Passage sizes. Han bands are proportional to the existing five-sentence
+// small passage (80-200).
+export const PASSAGE_SIZES = Object.freeze(['small', 'average', 'big']);
+const PASSAGE_PLAN = Object.freeze({
+  small: { sentences: 5, min: 80, max: 200 },
+  average: { sentences: 8, min: 130, max: 330 },
+  big: { sentences: 12, min: 190, max: 500 },
+});
 
 // Guardrails (PLAN.md §3). Cache hits are free and never counted.
 export const DAILY_USER_CAP = 30;
@@ -64,9 +78,12 @@ function countOccurrences(haystack, needle) {
   return haystack.split(needle).length - 1;
 }
 
-/** Inclusive Han-length band for a task and HSK level. */
-export function sentenceBand(task, hskLevel) {
-  if (task === 'passage') return [80, 200];
+/** Inclusive Han-length band for a task and HSK level. Passage bands grow with size. */
+export function sentenceBand(task, hskLevel, size = 'small') {
+  if (task === 'passage') {
+    const plan = PASSAGE_PLAN[size] ?? PASSAGE_PLAN.small;
+    return [plan.min, plan.max];
+  }
   return hskLevel <= 3 ? [8, 15] : [12, 25];
 }
 
@@ -108,18 +125,54 @@ export function parseBearerToken(header) {
  * corrected dictionary entry (or a different source word reusing an id) maps
  * to distinct cached content. Returns null when WebCrypto is unavailable.
  */
-export async function contextDigest(context) {
+async function sha256Hex(canonical) {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return null;
-  const source = isPlainObject(context) ? context : {};
-  const canonical = [source.hanzi, source.pinyin, source.meaning]
-    .map((value) => (typeof value === 'string' ? value.trim() : ''))
-    .join('\u0000');
   const digest = await subtle.digest('SHA-256', new TextEncoder().encode(canonical));
   return [...new Uint8Array(digest)]
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('')
     .slice(0, 32);
+}
+
+export async function contextDigest(context) {
+  const source = isPlainObject(context) ? context : {};
+  const canonical = [source.hanzi, source.pinyin, source.meaning]
+    .map((value) => (typeof value === 'string' ? value.trim() : ''))
+    .join('\u0000');
+  return sha256Hex(canonical);
+}
+
+/**
+ * Fixed-length cache key for a passage request's full identity (topic, size and
+ * saved words). The default (small size, no saved words) keeps the legacy
+ * `topic:<topic>` key so existing caches/clients are unchanged; any non-default
+ * passage hashes the whole identity to a bounded 34-char key, so it can never
+ * exceed the DB's 240-char word_key bound however large the inputs grow.
+ * Returns null when WebCrypto is unavailable (caller falls back to the legacy
+ * key, which is always short enough).
+ */
+export async function passageCacheKey(context) {
+  const source = isPlainObject(context) ? context : {};
+  const topic = text(source.topic);
+  const size = PASSAGE_SIZES.includes(source.size) ? source.size : 'small';
+  const words = Array.isArray(source.words) ? source.words : [];
+  if (size === 'small' && words.length === 0) return `topic:${topic}`;
+  const canonical = [
+    topic,
+    size,
+    words
+      .map((word) => {
+        const entry = isPlainObject(word) ? word : {};
+        return [entry.word_id, entry.hanzi, entry.pinyin, entry.meaning]
+          .map((value) => (typeof value === 'string' ? value.trim() : ''))
+          .join('\u0000');
+      })
+      .sort()
+      .join('\u0001'),
+  ].join('\u0002');
+  const digest = await sha256Hex(canonical);
+  return digest ? `p:${digest}` : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -129,13 +182,14 @@ export async function contextDigest(context) {
 /**
  * Validate a generation request.
  *
- *   {task, hsk_level, word_id, user_id?, hanzi?, pinyin?, meaning?, topic?}
+ *   {task, hsk_level, word_id, user_id?, hanzi?, pinyin?, meaning?, topic?, count?}
  *
  * word_id is the dictionary id (bounded 200 chars). For a passage a topic
  * (bounded 60 chars) may replace it. user_id is optional and defaults to
  * 'anon'; the Edge Function overrides it with the verified caller identity.
+ * A sentence request may ask for a batch with count 3..5 (default 1).
  *
- * Returns { valid:true, task, hskLevel, wordKey, userId, context } or
+ * Returns { valid:true, task, hskLevel, wordKey, userId, context, count } or
  * { valid:false, reason } with a bounded reason code.
  */
 export function validateGenerateRequest(request) {
@@ -160,17 +214,45 @@ export function validateGenerateRequest(request) {
 
   let wordKey;
   let context;
+  let count = 1;
   if (request.task === 'passage') {
     const topic = text(request.topic) || text(request.word_id);
     if (topic === '' || topic.length > MAX_TOPIC_CHARS) {
       return { valid: false, reason: 'bad_topic' };
     }
+    const size = request.size == null ? 'small' : text(request.size);
+    if (!PASSAGE_SIZES.includes(size)) {
+      return { valid: false, reason: 'bad_size' };
+    }
+    let words = [];
+    if (request.words != null) {
+      if (!Array.isArray(request.words) || request.words.length > MAX_SAVED_WORDS) {
+        return { valid: false, reason: 'bad_words' };
+      }
+      for (const word of request.words) {
+        const normalized = validateSavedWord(word);
+        if (normalized === null) return { valid: false, reason: 'bad_words' };
+        words.push(normalized);
+      }
+    }
     wordKey = `topic:${topic}`;
-    context = { topic };
+    context = { topic, size, words };
   } else {
     const wordId = text(request.word_id);
     if (wordId === '' || wordId.length > MAX_WORD_ID_CHARS) {
       return { valid: false, reason: 'bad_word_id' };
+    }
+    // Batches are a sentence-only feature; cloze behavior is unchanged.
+    if (request.count != null) {
+      if (request.task !== 'sentence') return { valid: false, reason: 'bad_count' };
+      if (
+        !Number.isInteger(request.count) ||
+        request.count < BATCH_MIN ||
+        request.count > BATCH_MAX
+      ) {
+        return { valid: false, reason: 'bad_count' };
+      }
+      count = request.count;
     }
     wordKey = wordId;
     const hanzi = text(request.hanzi);
@@ -196,7 +278,23 @@ export function validateGenerateRequest(request) {
     wordKey,
     userId,
     context,
+    count,
   };
+}
+
+// One saved-word entry: same bounded shape as a word task's context.
+function validateSavedWord(word) {
+  if (!isPlainObject(word)) return null;
+  const wordId = text(word.word_id);
+  const hanzi = text(word.hanzi);
+  if (wordId === '' || wordId.length > MAX_WORD_ID_CHARS) return null;
+  if (hanzi === '') return null;
+  const pinyin = text(word.pinyin);
+  const meaning = text(word.meaning);
+  for (const value of [hanzi, pinyin, meaning]) {
+    if (value.length > MAX_CONTEXT_CHARS) return null;
+  }
+  return { word_id: wordId, hanzi, pinyin, meaning };
 }
 
 // ---------------------------------------------------------------------------
@@ -210,20 +308,62 @@ export function validateGenerateRequest(request) {
  */
 export function buildPrompt(request, wordContext = {}) {
   const level = request.hskLevel;
-  const [min, max] = sentenceBand(request.task, level);
+  const [min, max] = sentenceBand(request.task, level, request.context?.size);
   const context = isPlainObject(wordContext) ? wordContext : {};
   const topic = text(context.topic);
 
   if (request.task === 'passage') {
-    return {
-      system: [
-        'Return only one JSON object with "title", "hanzi", "pinyin_lines" and "en".',
-        `Write a five-sentence HSK ${level} passage of ${min}-${max} simplified Chinese Han characters.`,
-        'Each sentence has 16-25 Han characters. Use vocabulary at or below the requested HSK level.',
-        '"pinyin_lines" contains one tone-marked line per sentence. en is concise English. No markdown.',
-      ].join(' '),
-      user: `Topic: ${topic}\nWrite the passage now.`,
-    };
+    const size = PASSAGE_SIZES.includes(context.size) ? context.size : 'small';
+    const { sentences } = PASSAGE_PLAN[size];
+    const words = Array.isArray(context.words) ? context.words : [];
+    const system = [
+      'Return only one JSON object with "title", "hanzi", "pinyin_lines" and "en".',
+      `Write an HSK ${level} passage of ${sentences} sentences and ${min}-${max} simplified Chinese Han characters.`,
+      'Use vocabulary at or below the requested HSK level.',
+      '"pinyin_lines" contains one tone-marked line per sentence. en is concise English. No markdown.',
+      words.length > 0
+        ? 'Weave the saved vocabulary below naturally into the passage where it fits.'
+        : '',
+    ]
+      .filter((line) => line !== '')
+      .join(' ');
+    const lines = [`Topic: ${topic}`];
+    for (const word of words) {
+      lines.push(`Saved word: ${word.hanzi} (${word.pinyin}) — ${word.meaning}`);
+    }
+    lines.push('Write the passage now.');
+    return { system, user: lines.join('\n') };
+  }
+
+  if (request.count > 1) {
+    const count = request.count;
+    const guidance = `Return a JSON object {"items":[...]} with exactly ${count} distinct example sentence objects. Each object has hanzi, pinyin, meaning, cloze and en. Set both hanzi and cloze to the same complete sentence. Set meaning to the target word meaning (not the sentence translation). Set en to a concise English translation, at most 25 words. Every sentence must contain ${text(context.hanzi)} exactly once, and the sentences must differ from each other.`;
+    const system = [
+      `You are a Chinese language teacher writing material for HSK ${level} learners.`,
+      'Hard constraints:',
+      '- Use simplified Chinese characters and CJK punctuation only (。，！？、：；“”‘’（）).',
+      '  Never use Latin letters, digits or emoji.',
+      `- Vocabulary ceiling: HSK ${level} or easier. Do not use words above HSK ${level}.`,
+      `- Write ${count} example sentences, each of ${min}-${max} Chinese characters, each using the target word exactly once.`,
+      '- "pinyin" must be tone-marked pinyin for the sentence.',
+      `Return STRICT JSON only, exactly: {"items":[{"hanzi":"...","pinyin":"...","meaning":"...","cloze":"...","en":"..."}]}`,
+      'Return JSON only: no markdown, no commentary.',
+      guidance,
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
+    const word = [
+      `Hanzi: ${text(context.hanzi) || '(unknown)'}`,
+      `Pinyin: ${text(context.pinyin) || '(unknown)'}`,
+      `Meaning: ${text(context.meaning) || '(unknown)'}`,
+    ].join('\n');
+    const user = [
+      `Task: ${count} example sentences`,
+      `Level: HSK ${level}`,
+      'Target word:',
+      word,
+    ].join('\n');
+    return { system, user };
   }
 
   const fieldGuidance = `Set both hanzi and cloze to the exact same complete sentence. Set meaning to the target word meaning, not the sentence translation. Set en to a concise English translation of the sentence, at most 25 words. The sentence must contain ${text(context.hanzi)} exactly once.`;
@@ -293,24 +433,29 @@ function validateEnglish(meaning) {
 /**
  * Strictly validate parsed provider output.
  *
- * validateAiOutput(task, hskLevel, parsed, targetHanzi?) →
+ * validateAiOutput(task, hskLevel, parsed, targetHanzi?, size?) →
  *   { valid:true, item } or { valid:false, reason }.
  *
  * targetHanzi is the dictionary word for a cloze task; when provided the cloze
  * text must contain it exactly (the client derives the blank by masking it).
+ * size selects the passage Han band (small/average/big).
  */
-export function validateAiOutput(task, hskLevel, parsed, targetHanzi = null) {
+export function validateAiOutput(task, hskLevel, parsed, targetHanzi = null, size = 'small') {
   if (!TASKS.includes(task)) return { valid: false, reason: 'bad_task' };
   if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > 6) {
     return { valid: false, reason: 'bad_hsk_level' };
   }
   if (!isPlainObject(parsed)) return { valid: false, reason: 'not_object' };
 
-  const [min, max] = sentenceBand(task, hskLevel);
+  const [min, max] = sentenceBand(task, hskLevel, size);
   const hanzi = validateHanzi(parsed.hanzi, min, max);
   if (!hanzi.ok) return { valid: false, reason: hanzi.reason };
 
   if (task === 'passage') {
+    const plan = PASSAGE_PLAN[PASSAGE_SIZES.includes(size) ? size : 'small'];
+    if (countSentences(hanzi.value) !== plan.sentences) {
+      return { valid: false, reason: 'sentence_count_mismatch' };
+    }
     const title = text(parsed.title);
     if (title === '' || title.length > MAX_TOPIC_CHARS) {
       return { valid: false, reason: 'title_missing' };
@@ -373,4 +518,51 @@ export function validateAiOutput(task, hskLevel, parsed, targetHanzi = null) {
     item.en = parsed.en.trim();
   }
   return { valid: true, item };
+}
+
+/**
+ * Strictly validate a sentence batch: the parsed object must be
+ * {items:[...]} with exactly `count` items (3-5). All items are validated
+ * against the single-item rules (target exactly once, band, pinyin, cloze);
+ * any failure rejects the whole batch. Sentences must be distinct.
+ *
+ * → { valid:true, items } or { valid:false, reason }.
+ */
+export function validateSentenceBatch(count, hskLevel, parsed, targetHanzi) {
+  if (!isPlainObject(parsed) || !Array.isArray(parsed.items)) {
+    return { valid: false, reason: 'items_missing' };
+  }
+  if (parsed.items.length !== count) {
+    return { valid: false, reason: 'items_count_mismatch' };
+  }
+  const items = [];
+  const seen = new Set();
+  for (const entry of parsed.items) {
+    const result = validateAiOutput('sentence', hskLevel, entry, targetHanzi);
+    if (!result.valid) return { valid: false, reason: result.reason };
+    if (seen.has(result.item.hanzi)) {
+      return { valid: false, reason: 'duplicate_sentence' };
+    }
+    seen.add(result.item.hanzi);
+    items.push(result.item);
+  }
+  return { valid: true, items };
+}
+
+/**
+ * Word ids of saved words whose hanzi actually occurs in the passage text.
+ * Derived here (not trusted from the provider) so the result is deterministic
+ * and cannot over-report. Only full-context saved words are considered.
+ */
+export function usedWordIds(hanzi, words) {
+  if (typeof hanzi !== 'string' || !Array.isArray(words)) return [];
+  const used = [];
+  for (const word of words) {
+    if (!isPlainObject(word)) continue;
+    const id = text(word.word_id);
+    const target = text(word.hanzi);
+    if (id === '' || target === '') continue;
+    if (hanzi.includes(target) && !used.includes(id)) used.push(id);
+  }
+  return used;
 }

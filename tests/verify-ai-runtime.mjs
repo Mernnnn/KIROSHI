@@ -226,6 +226,16 @@ const INVALID_TEXT = {
   cloze: '',
 };
 
+// Five valid, distinct target-once sentences for batch tests.
+const BATCH_SENTENCES = [
+  { hanzi: '我每天吃一个苹果。', pinyin: 'wǒ měi tiān chī yí gè píng guǒ.', meaning: 'apple', cloze: '我每天吃一个苹果。', en: 'I eat an apple daily.' },
+  { hanzi: '他今天买了一个苹果。', pinyin: 'tā jīn tiān mǎi le yí gè píng guǒ.', meaning: 'apple', cloze: '他今天买了一个苹果。', en: 'He bought an apple today.' },
+  { hanzi: '我们都很喜欢吃苹果。', pinyin: 'wǒ men dōu hěn xǐ huān chī píng guǒ.', meaning: 'apple', cloze: '我们都很喜欢吃苹果。', en: 'We all like eating apples.' },
+  { hanzi: '妈妈给我两个红苹果。', pinyin: 'mā ma gěi wǒ liǎng gè hóng píng guǒ.', meaning: 'apple', cloze: '妈妈给我两个红苹果。', en: 'Mom gave me two red apples.' },
+  { hanzi: '这个苹果真的非常甜。', pinyin: 'zhè ge píng guǒ zhēn de fēi cháng tián.', meaning: 'apple', cloze: '这个苹果真的非常甜。', en: 'This apple is really sweet.' },
+];
+const batchPayload = (n) => ({ items: BATCH_SENTENCES.slice(0, n) });
+
 function wordBody(overrides = {}) {
   return {
     task: 'sentence',
@@ -313,7 +323,7 @@ await test('bad JSON and oversized bodies are bounded 400s', async () => {
   assert.equal(badJson.status, 400);
   assert.equal(badJson.body.error, 'bad_json');
 
-  const huge = await call(null, { raw: JSON.stringify({ pad: 'x'.repeat(3000) }) });
+  const huge = await call(null, { raw: JSON.stringify({ pad: 'x'.repeat(40000) }) });
   assert.equal(huge.status, 400);
   assert.equal(huge.body.error, 'body_too_large');
 });
@@ -418,7 +428,87 @@ await test('concurrent same-key misses retain the first persisted item', async (
   assert.equal(second.status, 200);
   const stored = [...backend.cache.values()];
   assert.equal(stored.length, 1);
-  assert.notEqual(stored[0].content.en, 'Concurrent replacement');
+  assert.notEqual(stored[0].content.items[0].en, 'Concurrent replacement');
+});
+
+// ---------------------------------------------------------------------------
+// 4b. Sentence batches: size, one charge, distinct cache key, back-compat
+// ---------------------------------------------------------------------------
+
+await test('batch of 3 returns items array, one quota charge, cached on repeat', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [batchPayload(3)] });
+
+  const first = await call(wordBody({ count: 3 }), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.ok, true);
+  assert.equal(first.body.items.length, 3);
+  assert.equal(first.body.item, undefined, 'batch response has no single item');
+  assert.equal(first.body.cached, false);
+  assert.equal(backend.providerCallCount, 1, 'one provider call for the batch');
+  assert.equal(backend.generations.length, 1, 'exactly one reservation/charge');
+
+  const second = await call(wordBody({ count: 3 }), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(second.body.cached, true);
+  assert.equal(second.body.items.length, 3);
+  assert.equal(backend.providerCallCount, 1, 'cache hit makes no provider call');
+  assert.equal(backend.generations.length, 1, 'cache hit is free');
+});
+
+await test('batches of 3 and 5 use distinct cache keys and do not collide', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [batchPayload(3), batchPayload(5)] });
+  const three = await call(wordBody({ count: 3 }), { authorization: `Bearer ${VALID_JWT}` });
+  const five = await call(wordBody({ count: 5 }), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(three.body.cached, false);
+  assert.equal(five.body.cached, false);
+  assert.equal(five.body.items.length, 5);
+  assert.equal(backend.providerCallCount, 2);
+  assert.equal(backend.cache.size, 2);
+  for (const key of backend.cache.keys()) {
+    assert.match(key, /^sentence\|cedict-1#[0-9a-f]{32}#n[35]\|2$/);
+  }
+});
+
+await test('default single response stays {item:...}; legacy bare-object rows unwrap', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [SENTENCE] });
+  const single = await call(wordBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(single.status, 200);
+  assert.equal(Array.isArray(single.body.items), false);
+  assert.deepEqual(single.body.item, SENTENCE);
+  // New rows persist as {items:[...]} even for a single item.
+  const key = [...backend.cache.keys()][0];
+  assert.deepEqual(backend.cache.get(key).content.items[0], SENTENCE);
+
+  // A legacy row stored as a bare item object still unwraps to {item:...}.
+  backend.cache.set(key, { content: { ...SENTENCE, en: 'legacy' } });
+  const legacy = await call(wordBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(legacy.status, 200, JSON.stringify(legacy.body));
+  assert.equal(legacy.body.cached, true);
+  assert.equal(legacy.body.item.en, 'legacy');
+});
+
+await test('invalid batch (bad item / duplicates / wrong size) rejects all-or-nothing', async () => {
+  setEnv();
+  const backend = createBackend();
+  // 3 queued bad payloads: one invalid item per attempt, then bounded failure.
+  installFetch(backend, {
+    providerQueue: [
+      { items: [BATCH_SENTENCES[0], { ...BATCH_SENTENCES[1], hanzi: '他今天买了一个香蕉。' }, BATCH_SENTENCES[2]] },
+      { items: [BATCH_SENTENCES[0], BATCH_SENTENCES[0], BATCH_SENTENCES[2]] },
+      batchPayload(2),
+    ],
+  });
+  const res = await call(wordBody({ count: 3 }), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 502);
+  assert.equal(res.body.error, 'generation_failed');
+  assert.equal(backend.providerCallCount, 3);
+  assert.equal(backend.cache.size, 0, 'nothing persisted for a partial batch');
+  assert.equal(backend.generations.length, 0, 'failed batch refunds its single charge');
 });
 
 // ---------------------------------------------------------------------------
@@ -569,11 +659,124 @@ await test('passage request generates and caches under a topic: key', async () =
   const res = await call(body, { authorization: `Bearer ${VALID_JWT}` });
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.item.pinyin_lines.length, 5);
+  assert.deepEqual(res.body.item.used_word_ids, []);
   assert.equal([...backend.cache.keys()][0], 'passage|topic:公园|3');
 
   const again = await call(body, { authorization: `Bearer ${VALID_JWT}` });
   assert.equal(again.body.cached, true);
   assert.equal(backend.providerCallCount, 1);
+});
+
+// Average-sized passage: 8 sentences, 130 Han.
+const PASSAGE_AVERAGE = {
+  title: '去公园散步',
+  hanzi: [
+    '今天天气非常好，我们一起去公园里玩。',
+    '公园里有很多漂亮的花和绿色的大树。',
+    '我们先坐在大树下面吃了一点儿水果。',
+    '然后我们在公园的湖边慢慢散步聊天。',
+    '中午我们买了一些面包和苹果当午饭。',
+    '下午我们听到小鸟在树上开心地唱歌。',
+    '我们还看到很多小朋友在草地上玩游戏。',
+    '这一天我们玩得非常开心希望下次再来。',
+  ].join(''),
+  pinyin_lines: [
+    'jīn tiān tiān qì fēi cháng hǎo.',
+    'gōng yuán lǐ yǒu hěn duō huā.',
+    'wǒ men zuò zài dà shù xià miàn.',
+    'wǒ men zài hú biān sàn bù.',
+    'zhōng wǔ wǒ men mǎi le miàn bāo.',
+    'xià wǔ xiǎo niǎo zài shù shàng chàng gē.',
+    'wǒ men kàn dào xiǎo péng you wán yóu xì.',
+    'zhè yì tiān wǒ men wán de kāi xīn.',
+  ],
+  en: 'A happy day walking and playing in the park.',
+};
+
+await test('average passage uses a larger band and derives used_word_ids from text', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [PASSAGE_AVERAGE] });
+  const words = [
+    { word_id: 'w-apple', hanzi: '苹果', pinyin: 'píng guǒ', meaning: 'apple' },
+    { word_id: 'w-rain', hanzi: '下雨', pinyin: 'xià yǔ', meaning: 'to rain' },
+    { word_id: 'w-park', hanzi: '公园', pinyin: 'gōng yuán', meaning: 'park' },
+  ];
+  const body = { task: 'passage', hsk_level: 3, topic: '公园', size: 'average', words };
+  const res = await call(body, { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  // '苹果' and '公园' occur in the text; '下雨' does not. Server-derived only.
+  assert.deepEqual(res.body.item.used_word_ids, ['w-apple', 'w-park']);
+  // Non-default passage key is a fixed-length 'p:<32hex>' hash.
+  const key = [...backend.cache.keys()][0];
+  assert.match(key, /^passage\|p:[0-9a-f]{32}\|3$/);
+  assert.equal(backend.generations.length, 1, 'one charge for an average passage');
+});
+
+await test('passage size and saved words change the cache key; defaults stay stable', async () => {
+  setEnv();
+  const backend = createBackend();
+  // small (default) and average must not collide.
+  installFetch(backend, { providerQueue: [PASSAGE, PASSAGE_AVERAGE] });
+  const small = await call(
+    { task: 'passage', hsk_level: 3, topic: '公园' },
+    { authorization: `Bearer ${VALID_JWT}` },
+  );
+  const average = await call(
+    { task: 'passage', hsk_level: 3, topic: '公园', size: 'average' },
+    { authorization: `Bearer ${VALID_JWT}` },
+  );
+  assert.equal(small.body.cached, false);
+  assert.equal(average.body.cached, false);
+  assert.equal(backend.cache.size, 2);
+  assert.ok([...backend.cache.keys()].includes('passage|topic:公园|3'));
+});
+
+await test('invalid average passage (wrong pinyin count) fails after bounded retries', async () => {
+  setEnv();
+  const backend = createBackend();
+  const bad = { ...PASSAGE_AVERAGE, pinyin_lines: PASSAGE_AVERAGE.pinyin_lines.slice(0, 7) };
+  installFetch(backend, { providerQueue: [bad, bad, bad] });
+  const res = await call(
+    { task: 'passage', hsk_level: 3, topic: '公园', size: 'average' },
+    { authorization: `Bearer ${VALID_JWT}` },
+  );
+  assert.equal(res.status, 502);
+  assert.equal(res.body.error, 'generation_failed');
+  assert.equal(backend.providerCallCount, 3);
+  assert.equal(backend.generations.length, 0, 'failed passage refunds its charge');
+});
+
+await test('passage with the wrong sentence count for its size is rejected', async () => {
+  setEnv();
+  const backend = createBackend();
+  // PASSAGE_AVERAGE has 8 sentences but is requested as small (needs 5).
+  installFetch(backend, { providerQueue: [PASSAGE_AVERAGE, PASSAGE_AVERAGE, PASSAGE_AVERAGE] });
+  const res = await call(
+    { task: 'passage', hsk_level: 3, topic: '公园', size: 'small' },
+    { authorization: `Bearer ${VALID_JWT}` },
+  );
+  assert.equal(res.status, 502);
+  assert.equal(res.body.error, 'generation_failed');
+  assert.equal(backend.cache.size, 0);
+});
+
+await test('max-length passage inputs still key within the 240-char DB bound', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [PASSAGE_AVERAGE] });
+  const words = Array.from({ length: 20 }, (_, i) => ({
+    word_id: 'w'.repeat(200),
+    hanzi: '汉'.repeat(100),
+    pinyin: 'p'.repeat(100),
+    meaning: 'm'.repeat(100),
+  }));
+  const body = { task: 'passage', hsk_level: 3, topic: '公'.repeat(60), size: 'average', words };
+  const res = await call(body, { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const key = [...backend.cache.keys()][0];
+  assert.ok(key.length <= 240, `${key.length} > 240`);
+  assert.match(key, /^passage\|p:[0-9a-f]{32}\|3$/);
 });
 
 // ---------------------------------------------------------------------------
