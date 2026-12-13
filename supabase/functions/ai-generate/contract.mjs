@@ -8,15 +8,21 @@
 // Runtime-neutral: no Node built-ins and no Deno globals.
 //
 // Task types and the outputs validated here follow PLAN.md §3:
-//   sentence  {hanzi, pinyin, meaning, cloze, en}
-//   cloze     same shape; the cloze text must contain the target hanzi exactly
-//   passage   {title, hanzi, pinyin_lines, en}
+//   sentence       {hanzi, pinyin, meaning, cloze, en}
+//   cloze          same shape; the cloze text must contain the target hanzi exactly
+//   passage        {title, hanzi, pinyin_lines, en}
+//   essay_generate {source_text, reference_translation} + server-derived used_word_ids
+//   essay_grade    {score, mistakes[{excerpt, correction, explanation}], feedback}
 //
 // Length bands are counted in Han characters (punctuation excluded):
 //   sentence/cloze  HSK 1-3: 8-15   HSK 4-6: 12-25
 //   passage         80-200
+//   essay           Chinese side uses the passage bands; the English side is
+//                   counted in words (natural English sentences are longer).
 
-export const TASKS = Object.freeze(['sentence', 'cloze', 'passage']);
+const CORE_TASKS = Object.freeze(['sentence', 'cloze', 'passage']);
+export const ESSAY_TASKS = Object.freeze(['essay_generate', 'essay_grade']);
+export const TASKS = Object.freeze([...CORE_TASKS, ...ESSAY_TASKS]);
 
 export const MAX_WORD_ID_CHARS = 200;
 export const MAX_TOPIC_CHARS = 60;
@@ -39,6 +45,24 @@ const PASSAGE_PLAN = Object.freeze({
   average: { sentences: 8, min: 130, max: 330 },
   big: { sentences: 12, min: 190, max: 500 },
 });
+
+// Essay sizes reuse the same sentence counts and Chinese Han bands; the English
+// side is counted in words and allowed to run naturally longer (1 word ≈ 1.6
+// Han for the same content, plus a little headroom).
+export const ESSAY_DIRECTIONS = Object.freeze(['en-zh', 'zh-en']);
+const ESSAY_PLAN = Object.freeze({
+  small: { ...PASSAGE_PLAN.small, wordsMin: 40, wordsMax: 90 },
+  average: { ...PASSAGE_PLAN.average, wordsMin: 70, wordsMax: 150 },
+  big: { ...PASSAGE_PLAN.big, wordsMin: 100, wordsMax: 230 },
+});
+
+export const ESSAY_WORDS_MIN = 2;
+export const MAX_ESSAY_SOURCE_CHARS = 1600;
+export const MAX_ESSAY_ANSWER_CHARS = 1600;
+export const MAX_ESSAY_FEEDBACK_CHARS = 1000;
+export const MAX_ESSAY_EXCERPT_CHARS = 200;
+export const MAX_ESSAY_MISTAKES = 20;
+export const MAX_ESSAY_MISTAKE_CHARS = 300;
 
 // Guardrails (PLAN.md §3). Cache hits are free and never counted.
 export const DAILY_USER_CAP = 30;
@@ -109,6 +133,38 @@ export function countSentences(value) {
   return value.split(SENTENCE_SPLIT_RE).filter((part) => part.trim() !== '').length;
 }
 
+/** Number of English words (letters with internal apostrophes). */
+function wordCount(value) {
+  if (typeof value !== 'string') return 0;
+  return (value.match(/[A-Za-z]+(?:['’][A-Za-z]+)*/g) ?? []).length;
+}
+
+// English sentences end on ASCII sentence punctuation; the Chinese splitter
+// deliberately has no ASCII period, so keep a separate rule.
+const ENGLISH_SENTENCE_SPLIT_RE = /[.!?…\n]+/;
+
+function englishSentenceCount(value) {
+  if (typeof value !== 'string') return 0;
+  return value.split(ENGLISH_SENTENCE_SPLIT_RE).filter((part) => part.trim() !== '').length;
+}
+
+/** Size plan for an essay: Chinese sentence/Han band + English word band. */
+export function essayBand(size = 'small') {
+  return ESSAY_PLAN[PASSAGE_SIZES.includes(size) ? size : 'small'];
+}
+
+const LATIN_RE = /[A-Za-z]/;
+// Any HTML-ish tag: essays and grades are plain text only.
+const MARKUP_RE = /<\s*\/?\s*[A-Za-z][^>]*>/;
+
+function isEnglishText(value) {
+  return typeof value === 'string' && LATIN_RE.test(value) && !HAN_RE.test(value);
+}
+
+function hasHanText(value) {
+  return typeof value === 'string' && HAN_RE.test(value);
+}
+
 /**
  * Extract a bearer token from an Authorization header.
  * Accepts exactly one non-empty token and rejects trailing junk.
@@ -175,6 +231,35 @@ export async function passageCacheKey(context) {
   return digest ? `p:${digest}` : null;
 }
 
+/**
+ * Fixed-length cache key for an essay_generate request's full identity:
+ * direction + size + the saved word identities (id + source context), sorted so
+ * word order does not matter. Always `g:<32 hex>` (34 chars), well inside the
+ * 240-char DB bound. Grading is never cached, so there is no grade key.
+ * Returns null when WebCrypto is unavailable (caller then skips caching).
+ */
+export async function essayCacheKey(context) {
+  const source = isPlainObject(context) ? context : {};
+  const direction = ESSAY_DIRECTIONS.includes(source.direction) ? source.direction : 'en-zh';
+  const size = PASSAGE_SIZES.includes(source.size) ? source.size : 'small';
+  const words = Array.isArray(source.words) ? source.words : [];
+  const canonical = [
+    direction,
+    size,
+    words
+      .map((word) => {
+        const entry = isPlainObject(word) ? word : {};
+        return [entry.word_id, entry.hanzi, entry.pinyin, entry.meaning]
+          .map((value) => (typeof value === 'string' ? value.trim() : ''))
+          .join('\u0000');
+      })
+      .sort()
+      .join('\u0001'),
+  ].join('\u0002');
+  const digest = await sha256Hex(canonical);
+  return digest ? `g:${digest}` : null;
+}
+
 // ---------------------------------------------------------------------------
 // Request validation
 // ---------------------------------------------------------------------------
@@ -215,7 +300,52 @@ export function validateGenerateRequest(request) {
   let wordKey;
   let context;
   let count = 1;
-  if (request.task === 'passage') {
+  if (ESSAY_TASKS.includes(request.task)) {
+    const direction = text(request.direction);
+    if (!ESSAY_DIRECTIONS.includes(direction)) {
+      return { valid: false, reason: 'bad_direction' };
+    }
+    // Batches are a sentence-only feature.
+    if (request.count != null) return { valid: false, reason: 'bad_count' };
+    const size = request.size == null ? 'small' : text(request.size);
+    if (!PASSAGE_SIZES.includes(size)) {
+      return { valid: false, reason: 'bad_size' };
+    }
+    const words = [];
+    if (!Array.isArray(request.words)) {
+      return { valid: false, reason: 'bad_words' };
+    }
+    if (request.words.length < ESSAY_WORDS_MIN || request.words.length > MAX_SAVED_WORDS) {
+      return { valid: false, reason: 'bad_words' };
+    }
+    for (const word of request.words) {
+      const normalized = validateSavedWord(word);
+      if (normalized === null) return { valid: false, reason: 'bad_words' };
+      words.push(normalized);
+    }
+    context = { direction, size, words };
+    if (request.task === 'essay_grade') {
+      const sourceText = text(request.source_text);
+      if (sourceText === '' || request.source_text.length > MAX_ESSAY_SOURCE_CHARS) {
+        return { valid: false, reason: 'bad_source_text' };
+      }
+      const answer = text(request.answer);
+      if (answer === '' || request.answer.length > MAX_ESSAY_ANSWER_CHARS) {
+        return { valid: false, reason: 'bad_answer' };
+      }
+      // The source and the user's answer must be in opposite languages.
+      const sourceChinese = direction === 'zh-en';
+      if (sourceChinese !== hasHanText(sourceText)) {
+        return { valid: false, reason: 'bad_source_text' };
+      }
+      if (sourceChinese === hasHanText(answer)) {
+        return { valid: false, reason: 'bad_answer' };
+      }
+      context.source_text = sourceText;
+      context.answer = answer;
+    }
+    wordKey = `essay:${direction}:${size}`;
+  } else if (request.task === 'passage') {
     const topic = text(request.topic) || text(request.word_id);
     if (topic === '' || topic.length > MAX_TOPIC_CHARS) {
       return { valid: false, reason: 'bad_topic' };
@@ -301,16 +431,93 @@ function validateSavedWord(word) {
 // Prompt building
 // ---------------------------------------------------------------------------
 
+// Completion budget (provider max_tokens). Sentences are always one small item;
+// long-form tasks need room for the largest passage/essay plan.
+const SMALL_MAX_TOKENS = 4000;
+const LARGE_MAX_TOKENS = 6000;
+
+function maxTokensFor(task, size) {
+  const large = task !== 'sentence' && task !== 'cloze' && size !== 'small';
+  return large ? LARGE_MAX_TOKENS : SMALL_MAX_TOKENS;
+}
+
 /**
  * Build the provider prompt for a validated request.
  * system carries the role and hard constraints; user carries the target word
  * (or topic), task type and level. Both tasks demand strict JSON only.
+ * maxTokens is the completion budget for the provider request.
  */
 export function buildPrompt(request, wordContext = {}) {
   const level = request.hskLevel;
   const [min, max] = sentenceBand(request.task, level, request.context?.size);
   const context = isPlainObject(wordContext) ? wordContext : {};
   const topic = text(context.topic);
+  const maxTokens = maxTokensFor(request.task, context.size);
+
+  if (request.task === 'essay_generate' || request.task === 'essay_grade') {
+    const size = PASSAGE_SIZES.includes(context.size) ? context.size : 'small';
+    const plan = ESSAY_PLAN[size];
+    const direction = ESSAY_DIRECTIONS.includes(context.direction)
+      ? context.direction
+      : 'en-zh';
+    const sourceChinese = direction === 'zh-en';
+    const words = Array.isArray(context.words) ? context.words : [];
+    const sourceRule = sourceChinese
+      ? `The source essay is simplified Chinese: exactly ${plan.sentences} sentences and ${plan.min}-${plan.max} Han characters.`
+      : `The source essay is English: exactly ${plan.sentences} sentences and ${plan.wordsMin}-${plan.wordsMax} words.`;
+    const wordsRule = sourceChinese
+      ? 'Use every saved Chinese word naturally in source_text, each at least once.'
+      : 'Use every saved Chinese word naturally in reference_translation, each at least once. Keep source_text entirely in English.';
+    const savedLines = words.map(
+      (word) => `Saved word: ${word.hanzi} (${word.pinyin}) — ${word.meaning}`,
+    );
+
+    if (request.task === 'essay_generate') {
+      const system = [
+        `You write translation practice for HSK ${level} learners.`,
+        'Return only one JSON object with "source_text" and "reference_translation".',
+        sourceRule,
+        sourceChinese
+          ? 'source_text uses simplified Chinese and CJK punctuation only; reference_translation is natural English.'
+          : 'source_text is natural English; reference_translation is simplified Chinese of the same meaning.',
+        sourceChinese
+          ? `reference_translation: ${plan.wordsMin}-${plan.wordsMax} English words.`
+          : `reference_translation: exactly ${plan.sentences} sentences and ${plan.min}-${plan.max} Han characters, CJK punctuation only.`,
+        wordsRule,
+        `Vocabulary ceiling for the Chinese side: HSK ${level} or easier. No markdown, no commentary.`,
+      ].join(' ');
+      const user = [
+        `Task: write one ${direction === 'en-zh' ? 'English' : 'Chinese'} source essay and its ${direction === 'en-zh' ? 'Chinese' : 'English'} reference translation.`,
+        `Level: HSK ${level}`,
+        `Size: ${size}`,
+        ...savedLines,
+        'Write the essay now.',
+      ].join('\n');
+      return { system, user, maxTokens };
+    }
+
+    const system = [
+      `You grade a learner's ${sourceChinese ? 'English' : 'Chinese'} translation for HSK ${level}.`,
+      'Return only one JSON object with "score", "mistakes" and "feedback".',
+      '"score" is an integer 0-100 judging meaning accuracy, grammar and vocabulary.',
+      '"mistakes" is an array of at most 20 objects, each with "excerpt" (the exact wrong fragment copied from the answer), "correction" (the fixed fragment) and "explanation" (one short sentence).',
+      'Only report concrete errors you can point to in the answer. Use plain text; never HTML, markdown or tags.',
+      '"feedback" is 1-3 concise sentences of overall advice in plain text.',
+    ].join(' ');
+    const user = [
+      `Task: grade the learner's translation.`,
+      `Level: HSK ${level}`,
+      `Direction: ${direction}`,
+      sourceChinese
+        ? `Source (Chinese): ${text(context.source_text)}`
+        : `Source (English): ${text(context.source_text)}`,
+      savedLines.length > 0 ? `Target vocabulary: ${words.map((w) => w.hanzi).join('、')}` : '',
+      `Learner answer (${sourceChinese ? 'English' : 'Chinese'}): ${text(context.answer)}`,
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
+    return { system, user, maxTokens };
+  }
 
   if (request.task === 'passage') {
     const size = PASSAGE_SIZES.includes(context.size) ? context.size : 'small';
@@ -332,7 +539,7 @@ export function buildPrompt(request, wordContext = {}) {
       lines.push(`Saved word: ${word.hanzi} (${word.pinyin}) — ${word.meaning}`);
     }
     lines.push('Write the passage now.');
-    return { system, user: lines.join('\n') };
+    return { system, user: lines.join('\n'), maxTokens };
   }
 
   if (request.count > 1) {
@@ -363,7 +570,7 @@ export function buildPrompt(request, wordContext = {}) {
       'Target word:',
       word,
     ].join('\n');
-    return { system, user };
+    return { system, user, maxTokens };
   }
 
   const fieldGuidance = `Set both hanzi and cloze to the exact same complete sentence. Set meaning to the target word meaning, not the sentence translation. Set en to a concise English translation of the sentence, at most 25 words. The sentence must contain ${text(context.hanzi)} exactly once.`;
@@ -398,7 +605,7 @@ export function buildPrompt(request, wordContext = {}) {
     word,
   ].join('\n');
 
-  return { system, user };
+  return { system, user, maxTokens };
 }
 
 // ---------------------------------------------------------------------------
@@ -441,7 +648,7 @@ function validateEnglish(meaning) {
  * size selects the passage Han band (small/average/big).
  */
 export function validateAiOutput(task, hskLevel, parsed, targetHanzi = null, size = 'small') {
-  if (!TASKS.includes(task)) return { valid: false, reason: 'bad_task' };
+  if (!CORE_TASKS.includes(task)) return { valid: false, reason: 'bad_task' };
   if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > 6) {
     return { valid: false, reason: 'bad_hsk_level' };
   }
@@ -565,4 +772,108 @@ export function usedWordIds(hanzi, words) {
     if (hanzi.includes(target) && !used.includes(id)) used.push(id);
   }
   return used;
+}
+
+// ---------------------------------------------------------------------------
+// Essay output validation
+// ---------------------------------------------------------------------------
+
+// Plain text: no markup, bounded length. Returns the trimmed value or null.
+function plainText(value, max) {
+  const trimmed = text(value);
+  if (trimmed === '') return null;
+  if (trimmed.length > max) return null;
+  if (MARKUP_RE.test(trimmed)) return null;
+  return trimmed;
+}
+
+/**
+ * Validate a generated essay: {source_text, reference_translation}.
+ *
+ * direction 'en-zh': source is English (word band + sentence count), the
+ * reference is Chinese (Han band + sentence count). 'zh-en' is the mirror.
+ * The provider's used_word_ids claim is ignored; the caller derives it.
+ * → { valid:true, item } or { valid:false, reason }.
+ */
+export function validateEssayOutput(direction, size, hskLevel, parsed) {
+  if (!ESSAY_DIRECTIONS.includes(direction)) return { valid: false, reason: 'bad_direction' };
+  if (!PASSAGE_SIZES.includes(size)) return { valid: false, reason: 'bad_size' };
+  if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > 6) {
+    return { valid: false, reason: 'bad_hsk_level' };
+  }
+  if (!isPlainObject(parsed)) return { valid: false, reason: 'not_object' };
+
+  const plan = ESSAY_PLAN[size];
+  const sourceText = text(parsed.source_text);
+  const reference = text(parsed.reference_translation);
+  if (sourceText === '' || sourceText.length > MAX_ESSAY_SOURCE_CHARS) {
+    return { valid: false, reason: 'source_text_invalid' };
+  }
+  if (reference === '' || reference.length > MAX_ESSAY_SOURCE_CHARS) {
+    return { valid: false, reason: 'reference_invalid' };
+  }
+  if (MARKUP_RE.test(sourceText) || MARKUP_RE.test(reference)) {
+    return { valid: false, reason: 'markup_not_allowed' };
+  }
+
+  const [english, chinese] = direction === 'en-zh'
+    ? [sourceText, reference]
+    : [reference, sourceText];
+
+  // English side: latin letters, no Han, natural word band.
+  if (!isEnglishText(english)) return { valid: false, reason: 'english_invalid' };
+  const words = wordCount(english);
+  if (words < plan.wordsMin || words > plan.wordsMax) {
+    return { valid: false, reason: 'english_length_out_of_band' };
+  }
+  if (englishSentenceCount(english) !== plan.sentences) {
+    return { valid: false, reason: 'sentence_count_mismatch' };
+  }
+
+  // Chinese side: Chinese only, Han band, matching sentence count.
+  if (!isChineseOnly(chinese)) return { valid: false, reason: 'chinese_invalid' };
+  const han = hanCount(chinese);
+  if (han < plan.min || han > plan.max) {
+    return { valid: false, reason: 'chinese_length_out_of_band' };
+  }
+  if (countSentences(chinese) !== plan.sentences) {
+    return { valid: false, reason: 'sentence_count_mismatch' };
+  }
+
+  return {
+    valid: true,
+    item: { source_text: sourceText, reference_translation: reference },
+  };
+}
+
+/**
+ * Validate a graded essay response against the strict parser contract:
+ * {score integer 0..100, mistakes:[{excerpt, correction, explanation}] <= 20,
+ * feedback}. Every string is bounded plain text (no markup). All-or-nothing:
+ * one malformed mistake rejects the whole grade.
+ * → { valid:true, item } or { valid:false, reason }.
+ */
+export function validateEssayGrade(parsed) {
+  if (!isPlainObject(parsed)) return { valid: false, reason: 'not_object' };
+  if (!Number.isInteger(parsed.score) || parsed.score < 0 || parsed.score > 100) {
+    return { valid: false, reason: 'bad_score' };
+  }
+  if (!Array.isArray(parsed.mistakes)) return { valid: false, reason: 'mistakes_missing' };
+  if (parsed.mistakes.length > MAX_ESSAY_MISTAKES) {
+    return { valid: false, reason: 'too_many_mistakes' };
+  }
+  const mistakes = [];
+  for (const entry of parsed.mistakes) {
+    if (!isPlainObject(entry)) return { valid: false, reason: 'bad_mistake' };
+    const excerpt = plainText(entry.excerpt, MAX_ESSAY_EXCERPT_CHARS);
+    const correction = plainText(entry.correction, MAX_ESSAY_EXCERPT_CHARS);
+    const explanation = plainText(entry.explanation, MAX_ESSAY_MISTAKE_CHARS);
+    if (excerpt === null || correction === null || explanation === null) {
+      return { valid: false, reason: 'bad_mistake' };
+    }
+    mistakes.push({ excerpt, correction, explanation });
+  }
+  const feedback = plainText(parsed.feedback, MAX_ESSAY_FEEDBACK_CHARS);
+  if (feedback === null) return { valid: false, reason: 'bad_feedback' };
+  return { valid: true, item: { score: parsed.score, mistakes, feedback } };
 }

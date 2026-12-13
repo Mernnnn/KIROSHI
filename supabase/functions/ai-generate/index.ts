@@ -26,20 +26,30 @@
 import {
   DAILY_USER_CAP,
   DEFAULT_MONTHLY_CAP,
+  ESSAY_TASKS,
   MAX_REQUEST_BYTES,
   buildPrompt,
   contextDigest,
+  essayCacheKey,
   parseBearerToken,
   passageCacheKey,
   usedWordIds,
   validateAiOutput,
+  validateEssayGrade,
+  validateEssayOutput,
   validateGenerateRequest,
   validateSentenceBatch,
 } from './contract.mjs';
 
 const AI_BASE_URL = 'https://sub-zl.ap-sub.top/v1';
-const AI_MODEL = 'glm-5.3-flash';
-const AI_TIMEOUT_MS = 20_000;
+const AI_MODEL = 'deepseek-v4.1-flash';
+// Long-form output needs far longer than a single sentence.
+const AI_TIMEOUT_MS = 25_000;
+const AI_TIMEOUT_LONG_MS = 60_000;
+
+function timeoutFor(task) {
+  return task === 'passage' || ESSAY_TASKS.includes(task) ? AI_TIMEOUT_LONG_MS : AI_TIMEOUT_MS;
+}
 
 // ---------------------------------------------------------------------------
 // Configuration (env only — never hard-coded, never echoed)
@@ -199,10 +209,34 @@ async function resolveUserId(env, request) {
 // Provider
 // ---------------------------------------------------------------------------
 
+// Strict JSON first, then a fenced block, then (last resort) the widest brace
+// span. The output validators still decide whether the shape is acceptable.
+function parseContent(content) {
+  const trimmed = content.trim();
+  const fenced = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  for (const candidate of [trimmed, fenced]) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // try the next candidate
+    }
+  }
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    try {
+      return JSON.parse(trimmed.slice(start, end + 1));
+    } catch {
+      // fall through to failure
+    }
+  }
+  return null;
+}
+
 // One provider call. Returns the parsed JSON object or null (never throws).
-async function callProvider(env, prompt) {
+async function callProvider(env, prompt, timeoutMs) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${AI_BASE_URL}/chat/completions`, {
       method: 'POST',
@@ -218,8 +252,7 @@ async function callProvider(env, prompt) {
         ],
         response_format: { type: 'json_object' },
         temperature: 0.7,
-        max_tokens: prompt.system.includes(' sentences and ') &&
-          !prompt.system.includes('5 sentences and ') ? 6000 : 4000,
+        max_tokens: prompt.maxTokens,
       }),
       signal: controller.signal,
     });
@@ -229,22 +262,20 @@ async function callProvider(env, prompt) {
       return null;
     }
     const body = await response.json();
-    const content = body?.choices?.[0]?.message?.content;
+    const choice = body?.choices?.[0];
+    // A length stop means the budget was hit; JSON is likely incomplete.
+    if (choice?.finish_reason === 'length') logStep('provider:truncated');
+    const content = choice?.message?.content;
     if (typeof content !== 'string' || content.trim() === '') {
       logStep('provider:empty_content');
       return null;
     }
-    // Models sometimes wrap JSON in a fenced block; strip the fence only.
-    const cleaned = content
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/, '');
-    try {
-      return JSON.parse(cleaned);
-    } catch {
+    const parsed = parseContent(content);
+    if (parsed === null) {
       logStep('provider:invalid_json');
       return null;
     }
+    return parsed;
   } catch (error) {
     logStep(error?.name === 'AbortError' ? 'provider:timeout' : 'provider:network');
     return null;
@@ -259,12 +290,32 @@ async function callProvider(env, prompt) {
 // all-or-nothing (exact count, distinct sentences, each target exactly once).
 async function generate(env, request) {
   const prompt = buildPrompt(request, request.context);
+  const timeoutMs = timeoutFor(request.task);
   // Both word tasks must anchor on the target exactly once (sentence and cloze
-  // alike); a passage has no single target.
-  const targetHanzi = request.task === 'passage' ? null : request.context.hanzi;
+  // alike); a passage or essay has no single target word.
+  const targetHanzi = request.task === 'passage' || ESSAY_TASKS.includes(request.task)
+    ? null
+    : request.context.hanzi;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const parsed = await callProvider(env, prompt);
+    const parsed = await callProvider(env, prompt, timeoutMs);
     if (parsed === null) continue;
+    if (request.task === 'essay_generate') {
+      const result = validateEssayOutput(
+        request.context.direction,
+        request.context.size,
+        request.hskLevel,
+        parsed,
+      );
+      if (result.valid) return [result.item];
+      logStep(`validation:${result.reason}`);
+      continue;
+    }
+    if (request.task === 'essay_grade') {
+      const result = validateEssayGrade(parsed);
+      if (result.valid) return [result.item];
+      logStep(`validation:${result.reason}`);
+      continue;
+    }
     if (request.task === 'sentence' && request.count > 1) {
       const result = validateSentenceBatch(request.count, request.hskLevel, parsed, targetHanzi);
       if (result.valid) return result.items;
@@ -285,9 +336,10 @@ async function generate(env, request) {
   return null;
 }
 
-// One success shape for both single and batch. Cached content is either the
-// new {items:[...]} JSONB or a legacy single-item object; the default client
-// gets one unwrapped item, a batch client gets the items array.
+// One success shape. Cached content is either the new {items:[...]} JSONB or a
+// legacy single-item object; the default client gets one unwrapped item, a
+// batch client gets the items array. Essay generation adds server-derived
+// used_word_ids (Chinese source only); grading returns the grade object.
 function success(content, cached, count, request) {
   const items = Array.isArray(content?.items) ? content.items : [content];
   if (count > 1) {
@@ -346,28 +398,36 @@ export async function handleRequest(request) {
 
     // Cache key includes a digest of the word context so corrected source data
     // maps to distinct content. Passage keys (topic:) are already deterministic.
+    // Grading is subjective, so it is never cached: a repeat with the same
+    // answer would otherwise bypass the per-generation charge.
+    const cacheable = request_.task !== 'essay_grade';
     let wordKey = request_.wordKey;
-    if (request_.task !== 'passage') {
-      const digest = await contextDigest(request_.context);
-      if (digest) wordKey = `${request_.wordKey}#${digest}`;
-      // Batch size is part of the key so 3 and 5 never collide; the default
-      // single-item key is unchanged for existing caches/clients.
-      if (request_.count > 1) wordKey = `${wordKey}#n${request_.count}`;
-    } else {
-      // Passage keys hash the full identity (topic+size+words) to a fixed
-      // length so they can never exceed the DB bound; the default keeps the
-      // legacy 'topic:<topic>' key for existing caches/clients.
-      const passageKey = await passageCacheKey(request_.context);
-      wordKey = passageKey ?? `${request_.wordKey}#${request_.context.size}`;
-    }
+    if (cacheable) {
+      if (ESSAY_TASKS.includes(request_.task)) {
+        // Essays key on direction+size+word identities, fixed length.
+        wordKey = (await essayCacheKey(request_.context)) ?? wordKey;
+      } else if (request_.task !== 'passage') {
+        const digest = await contextDigest(request_.context);
+        if (digest) wordKey = `${request_.wordKey}#${digest}`;
+        // Batch size is part of the key so 3 and 5 never collide; the default
+        // single-item key is unchanged for existing caches/clients.
+        if (request_.count > 1) wordKey = `${wordKey}#n${request_.count}`;
+      } else {
+        // Passage keys hash the full identity (topic+size+words) to a fixed
+        // length so they can never exceed the DB bound; the default keeps the
+        // legacy 'topic:<topic>' key for existing caches/clients.
+        const passageKey = await passageCacheKey(request_.context);
+        wordKey = passageKey ?? `${request_.wordKey}#${request_.context.size}`;
+      }
 
-    const cacheKey =
-      `ai_cache?task=eq.${encodeURIComponent(request_.task)}` +
-      `&word_key=eq.${encodeURIComponent(wordKey)}` +
-      `&hsk_level=eq.${request_.hskLevel}&select=content&limit=1`;
-    const cached = await rest(env, cacheKey);
-    if (Array.isArray(cached) && cached.length > 0) {
-      return success(cached[0].content, true, request_.count, request);
+      const cacheKey =
+        `ai_cache?task=eq.${encodeURIComponent(request_.task)}` +
+        `&word_key=eq.${encodeURIComponent(wordKey)}` +
+        `&hsk_level=eq.${request_.hskLevel}&select=content&limit=1`;
+      const cached = await rest(env, cacheKey);
+      if (Array.isArray(cached) && cached.length > 0) {
+        return success(cached[0].content, true, request_.count, request);
+      }
     }
 
     // Cache miss = a billed generation. Reserve atomically so concurrent
@@ -387,12 +447,24 @@ export async function handleRequest(request) {
       return fail(502, 'generation_failed', request);
     }
 
-    // Content is always stored as {items:[...]}. Passage results additionally
-    // carry used_word_ids derived from the text, never the provider's claim.
-    const content =
-      request_.task === 'passage'
-        ? { ...items[0], used_word_ids: usedWordIds(items[0].hanzi, request_.context.words) }
-        : { items };
+    // Content is always stored as {items:[...]}. Passage and Chinese-source essay
+    // results additionally carry used_word_ids derived from the text, never the
+    // provider's claim. A grade is returned directly and never persisted.
+    let content;
+    if (request_.task === 'essay_grade') {
+      return json({ ok: true, item: items[0], cached: false }, 200, request);
+    }
+    if (request_.task === 'passage') {
+      content = { ...items[0], used_word_ids: usedWordIds(items[0].hanzi, request_.context.words) };
+    } else if (request_.task === 'essay_generate') {
+      // Only the Chinese side can contain the saved hanzi words.
+      const chinese = request_.context.direction === 'zh-en'
+        ? items[0].source_text
+        : items[0].reference_translation;
+      content = { ...items[0], used_word_ids: usedWordIds(chinese, request_.context.words) };
+    } else {
+      content = { items };
+    }
 
     // Global content cache. Concurrent misses keep the first validated item;
     // the generation timestamp and billing ledger are never overwritten.

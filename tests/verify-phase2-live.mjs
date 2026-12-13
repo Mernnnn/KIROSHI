@@ -612,19 +612,17 @@ try {
   check('Offline flashcards render 桌子',
     fc.hanzi === '桌子' && /zhuō zi/i.test(fc.pinyin) && !fc.empty, JSON.stringify(fc));
 
-  await off.locator('.study-tab[data-study-mode="cloze"]').click();
-  const cz = await off.evaluate(() => ({
-    sentence: document.getElementById('cloze-sentence')?.textContent?.trim() || '',
-    hint: document.getElementById('cloze-hint')?.textContent?.trim() || '',
-    empty: !document.getElementById('cloze-empty')?.classList.contains('hidden')
+  await off.locator('.study-tab[data-study-mode="essay"]').click();
+  const essay = await off.evaluate(() => ({
+    words: [...document.querySelectorAll('#essay-word-list input[type="checkbox"]')]
+      .map((b) => b.getAttribute('data-essay-word')),
+    empty: !document.getElementById('essay-empty')?.classList.contains('hidden'),
+    generateDisabled: document.getElementById('essay-generate-btn')?.disabled
   }));
-  await off.locator('#cloze-reveal-btn').click();
-  const czReveal = await off.evaluate(() => document.getElementById('cloze-feedback')?.textContent?.trim() || '');
-  check('Offline cloze is the 桌子 card (reveal shows 桌子)',
-    !cz.empty && /桌子/.test(czReveal) && /zhuō zi/i.test(czReveal), `${JSON.stringify(cz)} reveal="${czReveal}"`);
-  check('Offline cloze prompt never leaks the answer',
-    !cz.empty && !/桌子/.test(cz.sentence) && /___/.test(cz.sentence) && /table; desk/i.test(cz.hint),
-    JSON.stringify(cz));
+  check('Offline essay writing lists the saved 桌子 definition',
+    essay.words.includes(tableId) && !essay.empty, JSON.stringify(essay));
+  check('Offline essay requires two selected words and never fabricates a task',
+    essay.words.length === 1 && essay.generateDisabled === true, JSON.stringify(essay));
 
   await off.locator('.study-tab[data-study-mode="audio"]').click();
   const aq = await off.evaluate(() => ({

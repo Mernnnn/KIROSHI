@@ -1,8 +1,8 @@
 # ai-generate Edge Function
 
 Generates one graded Chinese item (example sentence, cloze or reading passage)
-for a word or topic, caches it globally, and enforces spend guardrails.
-Implements PLAN.md §3.
+for a word or topic, generates or grades a translation essay, caches generated
+content globally, and enforces spend guardrails. Implements PLAN.md §3.
 
 ## Environment
 
@@ -15,8 +15,7 @@ Implements PLAN.md §3.
 | `AI_MONTHLY_CAP` | Global monthly generation cap (default `10000`). |
 
 Provider: OpenAI-compatible `/chat/completions` at
-`https://sub-zl.ap-sub.top/v1`, model `glm-5.3-flash` (DeepSeek V4.1 Flash
-spent its bounded token budget on hidden reasoning and returned empty content).
+`https://sub-zl.ap-sub.top/v1`, model `deepseek-v4.1-flash`.
 
 ## Auth model
 
@@ -49,7 +48,7 @@ POST JSON body, `<= 32KB` (bounded; must hold up to 20 saved words).
 }
 ```
 
-- `task`: `sentence` | `cloze` | `passage`.
+- `task`: `sentence` | `cloze` | `passage` | `essay_generate` | `essay_grade`.
 - `hsk_level`: `1..6`.
 - `word_id`: dictionary word id for `sentence`/`cloze` (`<= 200` chars).
 - `count`: optional, `sentence` only: `3..5` returns a batch of that many
@@ -68,13 +67,54 @@ POST JSON body, `<= 32KB` (bounded; must hold up to 20 saved words).
   is bounded to 100 chars. Sentence/cloze output must contain the target exactly
   once.
 
+### Essay tasks
+
+Both essay tasks require `direction` (`en-zh` | `zh-en`), `size`
+(`small`/`average`/`big`) and `words`: a mandatory array of **2–20** saved words
+`{word_id, hanzi, pinyin, meaning}` (same per-word bounds as above) that the
+essay must use.
+
+`essay_generate` writes one practice essay plus a reference translation:
+
+```json
+{ "task": "essay_generate", "hsk_level": 3, "direction": "en-zh", "size": "small",
+  "words": [{ "word_id": "w-1", "hanzi": "公园", "pinyin": "gōng yuán", "meaning": "park" },
+            { "word_id": "w-2", "hanzi": "苹果", "pinyin": "píng guǒ", "meaning": "apple" }] }
+```
+
+- `en-zh`: `source_text` is natural English, `reference_translation` Chinese.
+  `zh-en` mirrors it. The server rejects a source in the wrong language.
+- Exact sentence counts per size: `small` 5, `average` 8, `big` 12. The Chinese
+  side uses the passage Han bands (`80-200` / `130-330` / `190-500`); the English
+  side is counted in words and allowed to run naturally longer
+  (`40-90` / `70-150` / `100-230`).
+- The response carries `used_word_ids` **derived from the Chinese text**, never
+  the model's claim.
+
+`essay_grade` grades the learner's own translation (`en-zh`: Chinese answer for
+an English source; `zh-en`: English answer for a Chinese source):
+
+```json
+{ "task": "essay_grade", "hsk_level": 3, "direction": "en-zh", "size": "small",
+  "words": [ ... ], "source_text": "I went to the park.", "answer": "我去了公园。" }
+```
+
+- `source_text` and `answer` are required, bounded to 1600 chars each, and must
+  be in opposite languages (validated, not trusted).
+- The total request stays `<= 32KB` like every task. Grading output is strict
+  all-or-nothing: `{score, mistakes:[{excerpt, correction, explanation}],
+  feedback}` — `score` an integer `0..100`, at most 20 mistakes, every string
+  plain text (no HTML/markdown). Any malformed field fails the attempt.
+- Grading is **subjective and never cached**: every successful grade is one
+  charge, so repeating the same answer cannot bypass the quota.
+
 Bounded error reasons: `method_not_allowed`, `server_misconfigured`, `bad_json`,
 `body_too_large`, `bad_request`, `unauthorized`, `cap_reached`,
 `generation_failed`, `database_error`, `upstream_error`.
 
 Malformed request bodies always return `400 bad_request`; the specific
-contract reason (`bad_count`, `bad_size`, `bad_words`, ...) is logged, never
-returned.
+contract reason (`bad_count`, `bad_size`, `bad_words`, `bad_direction`,
+`bad_source_text`, `bad_answer`, ...) is logged, never returned.
 
 ## Responses
 
@@ -102,6 +142,20 @@ with a server-derived `used_word_ids` array:
 { "ok": true, "item": { "title": "去公园", "hanzi": "...", "pinyin_lines": ["..."], "en": "...", "used_word_ids": ["w-1"] }, "cached": true }
 ```
 
+Essay generation returns one `item` with the source, the reference and the
+server-derived `used_word_ids` (never `cached:true` on a first generation; a
+repeat with the same direction/size/words is a free cache hit):
+
+```json
+{ "ok": true, "item": { "source_text": "...", "reference_translation": "...", "used_word_ids": ["w-1"] }, "cached": false }
+```
+
+Grading returns one `item` and is always fresh (`cached` is always `false`):
+
+```json
+{ "ok": true, "item": { "score": 85, "mistakes": [{ "excerpt": "...", "correction": "...", "explanation": "..." }], "feedback": "..." }, "cached": false }
+```
+
 Caps exhausted (client falls back to static content):
 
 ```json
@@ -121,10 +175,14 @@ Cap semantics — what counts and what is free:
 - **Counts:** each cache MISS that produces and persists content (one row in
   `public.ai_generations`, the sole billing ledger). A sentence batch of 3-5
   costs **one** charge, not one per sentence.
-- **Free:** cache hits (no reservation, no provider call).
+- **Free:** cache hits (no reservation, no provider call). Essay generation
+  caches like a passage.
+- **Every grade charges:** a successful `essay_grade` is one charge and is never
+  cached, because two learners (or the same learner twice) can submit the same
+  answer and a cache would let repeats skip the charge.
 - **Refunded:** a failed provider/validation call, or a generation that could
   not be persisted to `ai_cache` (its reservation is released, so only
-  persisted successful items consume quota).
+  persisted successful items consume quota). Failed grades are refunded too.
 - Per user: 30 generations/day (UTC). Global: `AI_MONTHLY_CAP` generations/month
   (UTC).
 - `public.ai_reserve_generation` reserves atomically under a single advisory
@@ -147,8 +205,16 @@ identical source context never re-bills.
 
 Content is stored as `{"items":[...]}` (one element for a single item, the
 whole batch for `count` 3..5); passages store their object plus
-`used_word_ids`. A single-item response unwraps the first item. Rows written
-before this change as a bare item object still unwrap correctly.
+`used_word_ids`; generated essays store their object plus `used_word_ids`.
+Grades are never stored. A single-item response unwraps the first item. Rows
+written before this change as a bare item object still unwrap correctly.
+
+Essay generation key = `g:<32-hex SHA-256>` over direction + size + the sorted
+saved-word identities (always 34 chars, far inside the 240-char bound).
+Grading has no cache key.
+
+> **Deployment:** migration `0017_essay_ai_cache.sql` widens the `ai_cache.task`
+> CHECK for `essay_generate`. It is applied to production; grading is never cached.
 
 ## CORS
 

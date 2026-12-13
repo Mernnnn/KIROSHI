@@ -5,17 +5,19 @@
 //   * esm.sh supabase-js import -> a tiny client stub whose auth.getSession()
 //     returns a configurable session (anonymous or signed-in) and whose RPCs
 //     are ordinary cross-origin fetches the route mocks observe.
-//   * /functions/v1/ai-generate -> deterministic fixtures, batches, malformed
-//     items, cap/failure envelopes and delayed responses for stale tests.
+//   * /functions/v1/ai-generate -> deterministic fixtures, batches, essays,
+//     grades, malformed items, cap/failure envelopes and delayed responses for
+//     stale tests.
 //   * tailwind CDN              -> only the `.hidden` utility is needed.
 //
 // Everything below is executable: no generation on load or on tab entry, the
-// fifth AI EXAMPLES tab in tab order, saved-word + sentence-count selectors,
+// third ESSAY WRITING tab in tab order, saved-word + sentence-count selectors,
 // RANDOM resolving to a concrete saved word at click time, 3/4/5 batches with
 // all-or-nothing validation (count mismatch, duplicate, partial rejection),
-// legacy single-item compatibility, reading size + saved-word context,
-// used_word_ids display, generated-passage deletion, and stale safety across
-// word/count/tab/size/session/deletion changes.
+// legacy single-item compatibility, the essay multi-select in both directions
+// with no pregrade answer leak, grading with strict mirror validation, reading
+// size + saved-word context, used_word_ids display, generated-passage deletion,
+// and stale safety across word/count/tab/size/selection/deletion changes.
 //
 //   node tests/verify-phase4-browser.mjs
 //
@@ -185,6 +187,16 @@ const TAILWIND_STUB = `
 (function () {
   var s = document.createElement('style');
   s.textContent = [
+    // Tailwind's preflight sets border-box globally. Without it, any element
+    // that combines width:100% with its own padding/border (every form control
+    // here) reports a box a few px wider than its parent, which would make the
+    // layout checks fail on the stub rather than on the real stylesheet.
+    '*,::before,::after{box-sizing:border-box}',
+    // The page's own headline-lg type token (36px/40px, see the Tailwind
+    // config in the HTML). The AI EXAMPLES sentence is asserted to be
+    // substantially larger than the 18px title size it used to use, which is
+    // only verifiable if the stub applies a real font-size.
+    '.text-headline-lg{font-size:36px;line-height:40px}',
     '.hidden{display:none!important}',
     '.relative{position:relative}',
     '.absolute{position:absolute}',
@@ -289,22 +301,54 @@ function sentenceBatch(target, n) {
   return items;
 }
 
-// w1 学习, nine Han characters, target appears exactly once.
-const CLOZE_ITEM = {
-  hanzi: '我每天早上学习中文。',
-  pinyin: 'wǒ měi tiān zǎo shang xué xí zhōng wén.',
-  meaning: 'I study Chinese every morning.',
-  cloze: '我每天早上学习中文。'
+// Essay fixtures. Both halves must satisfy the mirror validator exactly:
+//   small   = 5 sentences, Chinese 80-200 Han, English 40-90 words.
+// The Chinese reference below is 112 Han / 5 sentences; the English source is
+// 58 words / 5 sentences, so en-zh and zh-en both validate against SMALL.
+const ESSAY_ZH_REFERENCE = [
+  '今天天气非常好，我和朋友一起去公园散步，感觉心情非常愉快。',
+  '我每天早上学习中文，觉得很有意思，也认识了很多新的朋友。',
+  '公园里的花都开了，颜色非常漂亮，很多小鸟在树上唱歌。',
+  '我们坐在大树下面，一边喝茶一边聊天，一边看着远处的风景。',
+  '小鸟在树上唱歌，声音非常好听。'
+].join('');
+
+const ESSAY_EN_SOURCE = [
+  'My friend and I went to the park early in the morning.',
+  'We wanted to study Chinese together in a quiet place.',
+  'The flowers were open and the birds were singing in the tall trees.',
+  'We drank tea and talked about our plans for the next week.',
+  'It was a simple day, but we both felt very happy.'
+].join(' ');
+
+/** A valid small essay in the requested direction. */
+function essayFixture(direction) {
+  return direction === 'zh-en'
+    ? { source_text: ESSAY_ZH_REFERENCE, reference_translation: ESSAY_EN_SOURCE }
+    : { source_text: ESSAY_EN_SOURCE, reference_translation: ESSAY_ZH_REFERENCE };
+}
+
+// A valid grade. Mistakes point at fragments a learner could plausibly write.
+const ESSAY_GRADE_ITEM = {
+  score: 78,
+  mistakes: [
+    { excerpt: 'go to park', correction: 'went to the park', explanation: 'Use the past tense and the article here.' },
+    { excerpt: 'we drink tea', correction: 'we drank tea', explanation: 'The narrative is in the past, so drink must be drank.' }
+  ],
+  feedback: 'Your meaning is clear and the vocabulary is appropriate. Watch your past-tense verbs and articles.'
 };
 
-// Both word tasks require exactly one target occurrence in each sentence field.
-const REPEATED_TARGET_ITEM = {
-  hanzi: '学习中文我每天学习。',
-  pinyin: 'xué xí zhōng wén wǒ měi tiān xué xí.',
-  meaning: 'to study',
-  cloze: '学习中文我每天学习。',
-  en: 'I study Chinese every day.'
-};
+// AI EXAMPLES lookup fixture. The sentence is SENTENCE_FRAMES[0] applied to
+// 学习, which the real validator accepts (15 Han, inside the HSK 1-3 band, and
+// 学习 appears exactly once). Its segmentation is deliberately mixed:
+//   认真  -> curated (2 chars, proves longest-match beats the single chars)
+//   学习  -> curated w1, and saved in the default deck
+//   我/每/天/都/会/地/中/文/和/汉/语 -> in NO local entry, so they must stay
+//           honest "translation unavailable" tokens rather than get invented
+//           definitions.
+const EXAMPLES_LOOKUP_WORD = '学习';
+const EXAMPLES_LOOKUP_SENTENCE =
+  SENTENCE_FRAMES[0].pre + EXAMPLES_LOOKUP_WORD + SENTENCE_FRAMES[0].post + '。';
 
 // A passage is validated by Han-character band only (sentence counts belong to
 // the prompt), so each size fixture is sliced from this ordered corpus:
@@ -513,6 +557,16 @@ async function clickGenerate(page, selector, task, status) {
   await waitAiSettled(page, task, status, before);
 }
 
+// Click a control that STARTS a request and wait for the loading phase.
+// `settled` only advances when a reply is applied, so it cannot observe an
+// in-flight request — poll the status instead. Used by the stale-guard tests,
+// which must mutate state while a reply is deliberately still in the air.
+async function clickExpectLoading(page, selector, task) {
+  await page.locator(selector).click({ timeout: 10000 });
+  await page.waitForFunction((t) => window.__kiroshiAI.getState()[t].status === 'loading',
+    task, { timeout: 10000 });
+}
+
 const panelText = (page, id) => page.evaluate((i) => {
   const el = document.getElementById(i);
   return el ? el.textContent : null;
@@ -531,6 +585,90 @@ const examplesUi = (page) => page.evaluate(() => ({
   wordValue: document.getElementById('examples-word-select').value,
   countValue: document.getElementById('examples-count-select').value
 }));
+
+// Everything the AI EXAMPLES word lookup is allowed to show for the first card.
+// `anyDetailText` is the whole set of detail regions, which is how the dismissal
+// checks prove a closed lookup is CLEARED and not merely hidden.
+const examplesLookupUi = (page) => page.evaluate(() => {
+  const first = document.querySelector('#examples-results article');
+  const wrap = first ? first.querySelector('[data-examples-hanzi]') : null;
+  const btns = wrap ? Array.from(wrap.querySelectorAll('button[data-examples-word]')) : [];
+  const details = first ? Array.from(first.querySelectorAll('[id^="examples-detail-"]')) : [];
+  const open = details.filter((d) => !d.classList.contains('hidden'));
+  const lines = (el) => (el ? Array.from(el.querySelectorAll('p')).map((p) => p.textContent) : []);
+  return {
+    text: wrap ? wrap.textContent : '',
+    fontSize: wrap ? parseFloat(window.getComputedStyle(wrap).fontSize) : 0,
+    token: wrap ? wrap.getAttribute('data-design-text-token') : '',
+    buttons: btns.map((b) => b.textContent),
+    expanded: btns.filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.textContent),
+    openCount: open.length,
+    detailLines: lines(open[0]),
+    anyDetailText: details.map((d) => d.textContent).join(''),
+    allClosed: open.length === 0
+  };
+});
+
+// Activate one word inside the first generated sentence, exactly as a user does.
+const clickExamplesWord = (page, words) =>
+  page.locator('#examples-results article').first()
+    .locator('button[data-examples-word="' + words + '"]').first()
+    .click({ timeout: 10000 });
+
+// Everything the ESSAY WRITING panel is allowed to show, sampled in one pass.
+// `bodyText` is the whole panel's textContent, which is how the pregrade leak
+// check proves the reference translation is nowhere in the DOM (a hidden node
+// still contributes text, so `referenceText` alone is not enough).
+const essayUi = (page) => page.evaluate(() => {
+  const panel = document.getElementById('study-panel-essay');
+  const task = document.getElementById('essay-task');
+  const result = document.getElementById('essay-result');
+  const btn = document.getElementById('essay-generate-btn');
+  const gradeBtn = document.getElementById('essay-grade-btn');
+  const answer = document.getElementById('essay-answer');
+  const list = document.getElementById('essay-word-list');
+  const boxes = list ? Array.from(list.querySelectorAll('input[type="checkbox"]')) : [];
+  const text = (id) => {
+    const el = document.getElementById(id);
+    return el ? el.textContent : '';
+  };
+  return {
+    wordIds: boxes.map((b) => b.value),
+    selected: boxes.filter((b) => b.checked).map((b) => b.value),
+    direction: (document.getElementById('essay-direction-select') || {}).value || '',
+    size: (document.getElementById('essay-size-select') || {}).value || '',
+    status: text('essay-status'),
+    generateDisabled: btn ? btn.disabled : true,
+    generateLabel: btn ? btn.textContent : '',
+    taskVisible: !!task && !task.classList.contains('hidden'),
+    taskHidden: !task || task.classList.contains('hidden'),
+    taskLabel: text('essay-task-label'),
+    sourceText: text('essay-source-text'),
+    chips: text('essay-selected-words'),
+    hasAnswerBox: !!answer,
+    answer: answer ? answer.value : '',
+    gradeDisabled: gradeBtn ? gradeBtn.disabled : true,
+    gradeStatus: text('essay-grade-status'),
+    resultVisible: !!result && !result.classList.contains('hidden'),
+    resultHidden: !result || result.classList.contains('hidden'),
+    score: text('essay-score'),
+    mistakes: text('essay-mistakes'),
+    feedback: text('essay-feedback'),
+    referenceText: text('essay-reference'),
+    bodyText: panel ? panel.textContent : ''
+  };
+});
+
+// Tick one saved word in the checkbox list, exactly as a user would.
+async function clickEssayWord(page, wordId) {
+  await page.locator(`#essay-word-list input[type="checkbox"][data-essay-word="${wordId}"]`).check({ timeout: 10000 });
+}
+
+// Untick a saved word. `.check()` is idempotent and would not fire a change
+// event on an already-checked box, so deselecting needs its own action.
+async function unclickEssayWord(page, wordId) {
+  await page.locator(`#essay-word-list input[type="checkbox"][data-essay-word="${wordId}"]`).uncheck({ timeout: 10000 });
+}
 
 // Real-click safety: scroll the control into view, then assert that the element
 // is actually the topmost hit target at its own centre. This is what a plain
@@ -610,8 +748,9 @@ try {
     check('A1 no AI request is made during boot', h.aiLog.length === 0,
       `requests=${h.aiLog.length}`);
     const st0 = await aiState(page);
-    check('A2 debug handle reports idle examples/cloze/passage before any click',
-      st0.examples.status === 'idle' && st0.cloze.status === 'idle' &&
+    check('A2 debug handle reports idle examples/essay/passage before any click',
+      st0.examples.status === 'idle' && st0.essay.status === 'idle' &&
+      st0.essay.gradeStatus === 'idle' &&
       st0.passage.status === 'idle' && st0.passage.generatedCount === 0,
       JSON.stringify(st0.examples));
 
@@ -635,7 +774,7 @@ try {
     const audioIdx = modes.indexOf('audio');
     check('A4 AI EXAMPLES is the fifth study tab, immediately after AUDIO QUIZ',
       modes.length === 5 &&
-      modes.join(',') === 'bank,flashcards,cloze,audio,examples' &&
+      modes.join(',') === 'bank,flashcards,essay,audio,examples' &&
       audioIdx === 3 && modes[audioIdx + 1] === 'examples',
       JSON.stringify(modes));
     check('A5 fifth tab is labelled AI EXAMPLES',
@@ -757,6 +896,168 @@ try {
   }
 
   // =========================================================================
+  // A2. AI EXAMPLES word lookup: the generated Chinese sentence is rendered
+  //     substantially larger and is tappable per word, resolving against the
+  //     already-loaded local dictionary with NO network call. Known words show
+  //     hanzi/pinyin/meaning, unmatched characters say so honestly, and the
+  //     detail is dismissed by Escape, an outside click, another word, or a
+  //     selection change — never left stale.
+  // =========================================================================
+  {
+    const h = await makeHarness('A2', {
+      aiHandler: (body) => {
+        if (!body) return { status: 400, body: { ok: false, error: 'bad_request' } };
+        if (body.task !== 'sentence') {
+          return { status: 200, body: { ok: false, error: 'generation_failed' } };
+        }
+        // The real client rejects any batch whose length differs from `count`,
+        // so this must answer with the full set. Card 1 is the lookup fixture.
+        return {
+          status: 200,
+          body: { ok: true, cached: false, items: sentenceBatch(EXAMPLES_LOOKUP_WORD, body.count || 3) }
+        };
+      }
+    });
+    const { page } = h;
+    await openSavedTab(page, 'examples');
+    await page.locator('#examples-word-select').selectOption('w1');
+    await clickGenerate(page, '#examples-generate-btn', 'examples', 'ready');
+
+    // ---- the sentence is bigger and fully preserved ----
+    const big = await examplesLookupUi(page);
+    check('A2-1 the AI EXAMPLES sentence renders at a substantially larger size',
+      big.text === EXAMPLES_LOOKUP_SENTENCE && big.fontSize >= 30 &&
+      big.token === 'headline-lg',
+      JSON.stringify({ fontSize: big.fontSize, token: big.token, text: big.text }));
+
+    // ---- it is split into real word buttons, longest match first ----
+    // The trailing punctuation is rendered as text, not a button, so the button
+    // text is compared against the sentence with its full stop removed.
+    const lookupHanOnly = EXAMPLES_LOOKUP_SENTENCE.replace('。', '');
+    check('A2-2 the sentence is segmented into tappable words, not one string',
+      big.buttons.join('') === lookupHanOnly && big.buttons.length > 1 &&
+      big.buttons.indexOf('学习') !== -1 &&
+      // 学习 is saved AND curated, so it must survive as one token rather than
+      // being split into characters that could also resolve.
+      big.buttons.indexOf('认') === -1 && big.buttons.indexOf('真') === -1,
+      JSON.stringify({ buttons: big.buttons }));
+
+    const requestsBeforeWordTap = h.aiLog.length;
+
+    // ---- a known word opens a local detail ----
+    await clickExamplesWord(page, '学习');
+    await wait(120);
+    const known = await examplesLookupUi(page);
+    check('A2-3 tapping a known word shows hanzi, pinyin and meaning locally',
+      known.openCount === 1 && known.detailLines[0] === '学习' &&
+      /xué xí/.test(known.anyDetailText) && /To study/.test(known.anyDetailText) &&
+      known.expanded.join(',') === '学习',
+      JSON.stringify({ open: known.openCount, lines: known.detailLines, all: known.anyDetailText }));
+    check('A2-4 word lookup never issues a network request',
+      h.aiLog.length === requestsBeforeWordTap,
+      JSON.stringify({ requests: h.aiLog.length, before: requestsBeforeWordTap }));
+
+    // ---- only one detail can be open; another word takes its place ----
+    await clickExamplesWord(page, '认真');
+    await wait(120);
+    const moved = await examplesLookupUi(page);
+    check('A2-5 tapping another word moves the single open detail to it',
+      moved.openCount === 1 && moved.detailLines[0] === '认真' &&
+      /rèn zhēn/.test(moved.anyDetailText) &&
+      moved.expanded.join(',') === '认真',
+      JSON.stringify({ open: moved.openCount, line: moved.detailLines[0], expanded: moved.expanded }));
+
+    // ---- an unmatched character is honest ----
+    await clickExamplesWord(page, '我');
+    await wait(120);
+    const unknown = await examplesLookupUi(page);
+    check('A2-6 an unmatched character shows an explicit translation-unavailable state',
+      unknown.openCount === 1 && unknown.detailLines[0] === '我' &&
+      /TRANSLATION UNAVAILABLE/.test(unknown.anyDetailText) &&
+      // No pinyin and no gloss may be invented for it.
+      !/[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(unknown.anyDetailText) &&
+      unknown.detailLines.length === 2,
+      JSON.stringify({ lines: unknown.detailLines, all: unknown.anyDetailText }));
+
+    // ---- Escape dismisses AND clears ----
+    await page.keyboard.press('Escape');
+    await wait(120);
+    const escaped = await examplesLookupUi(page);
+    check('A2-7 Escape closes the lookup and clears its text',
+      escaped.allClosed === true && escaped.anyDetailText === '' &&
+      escaped.expanded.length === 0 && escaped.text === EXAMPLES_LOOKUP_SENTENCE,
+      JSON.stringify({ closed: escaped.allClosed, text: escaped.anyDetailText }));
+
+    // ---- keyboard: Tab to a word, Enter opens it, Escape closes it ----
+    // The words are real <button>s, so they must be reachable and operable
+    // without a pointer, and `aria-expanded` must track the state.
+    await page.locator('#examples-results button[data-examples-word="学习"]').first()
+      .focus();
+    const focusedWord = await page.evaluate(() => {
+      const el = document.activeElement;
+      return { tag: el ? el.tagName : '', word: el ? el.getAttribute('data-examples-word') : null };
+    });
+    await page.keyboard.press('Enter');
+    await wait(120);
+    const viaKeyboard = await examplesLookupUi(page);
+    check('A2-7a a sentence word is keyboard focusable and Enter opens it',
+      focusedWord.tag === 'BUTTON' && focusedWord.word === '学习' &&
+      viaKeyboard.openCount === 1 && /xué xí/.test(viaKeyboard.anyDetailText) &&
+      viaKeyboard.expanded.join(',') === '学习',
+      JSON.stringify({ focused: focusedWord, open: viaKeyboard.openCount }));
+    await page.keyboard.press('Escape');
+    await wait(120);
+    const kbClosed = await examplesLookupUi(page);
+    check('A2-7b Escape also works from the keyboard-opened state',
+      kbClosed.allClosed === true && kbClosed.anyDetailText === '' &&
+      kbClosed.expanded.length === 0,
+      JSON.stringify({ closed: kbClosed.allClosed }));
+
+    // ---- an outside click dismisses AND clears ----
+    await clickExamplesWord(page, '学习');
+    await wait(120);
+    check('A2-8a the lookup re-opens before the outside-click check',
+      (await examplesLookupUi(page)).openCount === 1);
+    await page.locator('#examples-status').click();
+    await wait(120);
+    const outside = await examplesLookupUi(page);
+    check('A2-8 an outside click closes the lookup and clears its text',
+      outside.allClosed === true && outside.anyDetailText === '' &&
+      outside.expanded.length === 0,
+      JSON.stringify({ closed: outside.allClosed, text: outside.anyDetailText }));
+
+    // ---- a second tap on the same word toggles it shut ----
+    await clickExamplesWord(page, '学习');
+    await wait(100);
+    await clickExamplesWord(page, '学习');
+    await wait(120);
+    const toggled = await examplesLookupUi(page);
+    check('A2-9 tapping the same word twice closes its own detail',
+      toggled.allClosed === true && toggled.anyDetailText === '',
+      JSON.stringify({ closed: toggled.allClosed }));
+
+    // ---- changing the source word dismisses a stale lookup ----
+    await clickExamplesWord(page, '学习');
+    await wait(120);
+    check('A2-10a the lookup is open before the selection change',
+      (await examplesLookupUi(page)).openCount === 1);
+    await page.locator('#examples-word-select').selectOption('w2');
+    await wait(150);
+    const afterSelect = await page.evaluate(() => ({
+      cards: document.querySelectorAll('#examples-results article').length,
+      details: Array.from(document.querySelectorAll('[id^="examples-detail-"]'))
+        .map((d) => d.textContent).join('')
+    }));
+    check('A2-10 changing the source word drops the batch and the open lookup',
+      afterSelect.cards === 0 && afterSelect.details === '',
+      JSON.stringify(afterSelect));
+
+    check('A2-11 no page errors in the word-lookup section', h.errors.length === 0,
+      h.errors.join(' | '));
+    await h.ctx.close();
+  }
+
+  // =========================================================================
   // B. Batch integrity: all-or-nothing rejection, count mismatch, duplicates,
   //    legacy single-item compatibility, cap/failure honesty.
   // =========================================================================
@@ -860,61 +1161,676 @@ try {
   }
 
   // =========================================================================
-  // B2. Cloze: unchanged single-item contract. No `count` is ever sent, the
-  //     target must appear exactly once, and a rejected item never replaces
-  //     the saved cloze sentence.
+  // B2. ESSAY WRITING: third tab in the same position, multi-select of at
+  //     least 2 saved words, both directions, explicit generate, no pregrade
+  //     answer leak, grading with strict mirror validation, malformed output,
+  //     cap/failure honesty, and session-only state.
   // =========================================================================
   {
-    const mode = { cloze: 'valid' };
+    const mode = { gen: 'valid', grade: 'valid' };
     const h = await makeHarness('B2', {
       aiHandler: (body) => {
-        if (!body || body.task !== 'cloze') {
-          return { status: 200, body: { ok: false, error: 'generation_failed' } };
+        if (!body) return { status: 400, body: { ok: false, error: 'bad_request' } };
+        if (body.task === 'essay_generate') {
+          if (mode.gen === 'cap') return { status: 429, body: { ok: false, error: 'cap_reached' } };
+          if (mode.gen === 'fail') return { status: 502, body: { ok: false, error: 'generation_failed' } };
+          const item = essayFixture(body.direction === 'zh-en' ? 'zh-en' : 'en-zh');
+          if (mode.gen === 'markup') {
+            return { status: 200, body: { ok: true, item: Object.assign({}, item, { source_text: '<b>' + item.source_text + '</b>' }) } };
+          }
+          if (mode.gen === 'wrong_language') {
+            // en-zh must have an ENGLISH source; a Chinese source is invalid.
+            return { status: 200, body: { ok: true, item: essayFixture('zh-en') } };
+          }
+          if (mode.gen === 'missing_reference') {
+            return { status: 200, body: { ok: true, item: { source_text: item.source_text } } };
+          }
+          return { status: 200, body: { ok: true, cached: false, item: item, used_word_ids: ['w1', 'w2'] } };
         }
-        if (mode.cloze === 'repeat') {
-          return { status: 200, body: { ok: true, cached: false, item: REPEATED_TARGET_ITEM } };
+        if (body.task === 'essay_grade') {
+          if (mode.grade === 'cap') return { status: 429, body: { ok: false, error: 'cap_reached' } };
+          if (mode.grade === 'fail') return { status: 502, body: { ok: false, error: 'generation_failed' } };
+          if (mode.grade === 'bad_score') {
+            return { status: 200, body: { ok: true, item: Object.assign({}, ESSAY_GRADE_ITEM, { score: 140 }) } };
+          }
+          if (mode.grade === 'float_score') {
+            return { status: 200, body: { ok: true, item: Object.assign({}, ESSAY_GRADE_ITEM, { score: 78.5 }) } };
+          }
+          if (mode.grade === 'too_many') {
+            const mistakes = [];
+            for (let i = 0; i < 21; i++) {
+              mistakes.push({ excerpt: 'e' + i, correction: 'c' + i, explanation: 'x' + i });
+            }
+            return { status: 200, body: { ok: true, item: Object.assign({}, ESSAY_GRADE_ITEM, { mistakes: mistakes }) } };
+          }
+          if (mode.grade === 'html') {
+            const mistakes = [Object.assign({}, ESSAY_GRADE_ITEM.mistakes[0], { explanation: '<img src=x onerror=alert(1)>' })];
+            return { status: 200, body: { ok: true, item: Object.assign({}, ESSAY_GRADE_ITEM, { mistakes: mistakes }) } };
+          }
+          if (mode.grade === 'long_field') {
+            const mistakes = [Object.assign({}, ESSAY_GRADE_ITEM.mistakes[0], { explanation: 'x'.repeat(400) })];
+            return { status: 200, body: { ok: true, item: Object.assign({}, ESSAY_GRADE_ITEM, { mistakes: mistakes }) } };
+          }
+          if (mode.grade === 'no_feedback') {
+            return { status: 200, body: { ok: true, item: { score: 90, mistakes: [] } } };
+          }
+          return { status: 200, body: { ok: true, item: ESSAY_GRADE_ITEM } };
         }
-        if (mode.cloze === 'cap') return { status: 429, body: { ok: false, error: 'cap_reached' } };
-        return { status: 200, body: { ok: true, cached: false, item: CLOZE_ITEM } };
+        return { status: 200, body: { ok: false, error: 'generation_failed' } };
       }
     });
     const { page } = h;
-    await openSavedTab(page, 'cloze');
-    check('B2-1 entering the cloze panel makes no AI request', h.aiLog.length === 0,
+
+    // B2-1/B2-2: tab position + label.
+    await gotoView(page, 'saved');
+    const essayTabOrder = await page.evaluate(() => Array.from(document.querySelectorAll('.study-tab')).map((t) => ({
+      mode: t.getAttribute('data-study-mode'),
+      label: (t.textContent || '').replace(/\s+/g, ' ').trim()
+    })));
+    check('B2-1 ESSAY WRITING replaces cloze in the third tab position',
+      essayTabOrder.map((t) => t.mode).join(',') === 'bank,flashcards,essay,audio,examples',
+      JSON.stringify(essayTabOrder.map((t) => t.mode)));
+    check('B2-2 third tab is labelled ESSAY WRITING and no cloze UI remains',
+      /ESSAY WRITING/.test(essayTabOrder[2].label) &&
+      !/CLOZE/.test(essayTabOrder.map((t) => t.label).join('|')) &&
+      await page.evaluate(() => !document.getElementById('study-panel-cloze') &&
+        !document.getElementById('cloze-ai-btn') && !document.getElementById('cloze-form')),
+      JSON.stringify(essayTabOrder[2]));
+
+    // B2-3: entering the tab makes no AI request.
+    await openSavedTab(page, 'essay');
+    check('B2-3 entering the ESSAY WRITING tab makes no AI request', h.aiLog.length === 0,
       `requests=${h.aiLog.length}`);
 
-    await clickGenerate(page, '#cloze-ai-btn', 'cloze', 'ready');
-    const clozeReq = h.aiLog[0];
-    check('B2-2 cloze request stays single-item (no count) and names the saved word',
-      !!clozeReq && clozeReq.body.task === 'cloze' &&
-      clozeReq.body.word_id === 'w1' && clozeReq.body.hanzi === '学习' &&
-      Object.keys(clozeReq.body).sort().join(',') === 'hanzi,hsk_level,meaning,pinyin,task,word_id',
-      JSON.stringify(clozeReq && clozeReq.body));
+    // B2-4: word list is the saved deck, GENERATE starts disabled, empty deck
+    // state contract is present.
+    const essayInit = await essayUi(page);
+    check('B2-4 the checkbox list lists exactly the saved deck with none selected',
+      essayInit.wordIds.join(',') === SAVED_DEFAULT.join(',') &&
+      essayInit.selected.length === 0 &&
+      essayInit.generateDisabled === true &&
+      essayInit.direction === 'en-zh' && essayInit.size === 'small',
+      JSON.stringify({ words: essayInit.wordIds, dir: essayInit.direction, size: essayInit.size }));
 
-    const masked = await panelText(page, 'cloze-sentence');
-    check('B2-3 a validated AI cloze masks exactly one occurrence in the prompt',
-      masked === '我每天早上[ ___ ]中文。' &&
-      (await panelText(page, 'cloze-ai-status')) === 'AI CLOZE // HSK-01',
-      JSON.stringify(masked));
+    // B2-5: selecting ONE word still cannot generate.
+    await clickEssayWord(page, 'w1');
+    await wait(80);
+    const oneSel = await essayUi(page);
+    check('B2-5 one selected word keeps GENERATE disabled and makes no request',
+      oneSel.selected.join(',') === 'w1' && oneSel.generateDisabled === true && h.aiLog.length === 0,
+      JSON.stringify({ selected: oneSel.selected, disabled: oneSel.generateDisabled }));
 
-    // A repeat of the target is rejected and the saved prompt stays visible.
-    mode.cloze = 'repeat';
-    await clickGenerate(page, '#cloze-ai-btn', 'cloze', 'error');
-    const afterRepeat = await page.evaluate(() => ({
-      prompt: document.getElementById('cloze-sentence').textContent,
-      status: document.getElementById('cloze-ai-status').textContent
+    // B2-6: two words unlock GENERATE, still without any request.
+    await clickEssayWord(page, 'w2');
+    await wait(80);
+    const twoSel = await essayUi(page);
+    check('B2-6 two selected words enable GENERATE with no request',
+      twoSel.selected.join(',') === 'w1,w2' && twoSel.generateDisabled === false && h.aiLog.length === 0,
+      JSON.stringify({ selected: twoSel.selected, disabled: twoSel.generateDisabled }));
+
+    // B2-7: direction/size changes alone never request.
+    await page.locator('#essay-direction-select').selectOption('zh-en');
+    await page.locator('#essay-size-select').selectOption('average');
+    await wait(250);
+    check('B2-7 changing direction/size selects issues no AI request', h.aiLog.length === 0,
+      `requests=${h.aiLog.length}`);
+    // Back to the default direction for the en-zh flow.
+    await page.locator('#essay-direction-select').selectOption('en-zh');
+    await page.locator('#essay-size-select').selectOption('small');
+    await wait(120);
+
+    // B2-8: explicit Generate sends the exact wire contract.
+    await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+    const genReq = h.aiLog[0];
+    const reqWords = (genReq && genReq.body.words) || [];
+    check('B2-8 generate sends task/hsk/direction/size and only the selected words',
+      !!genReq && genReq.method === 'POST' &&
+      genReq.body.task === 'essay_generate' &&
+      genReq.body.direction === 'en-zh' && genReq.body.size === 'small' &&
+      genReq.body.hsk_level === 1 &&
+      Object.keys(genReq.body).sort().join(',') === 'direction,hsk_level,size,task,words' &&
+      reqWords.map((w) => w.word_id).join(',') === 'w1,w2' &&
+      reqWords.every((w) => Object.keys(w).sort().join(',') === 'hanzi,meaning,pinyin,word_id') &&
+      reqWords[0].hanzi === '学习',
+      JSON.stringify(genReq && genReq.body));
+
+    // B2-9: only source_text is on screen — the reference must not leak.
+    const taskUi = await essayUi(page);
+    check('B2-9 the task shows source_text only and never the reference translation',
+      taskUi.taskVisible === true &&
+      taskUi.sourceText === ESSAY_EN_SOURCE &&
+      taskUi.referenceText === '' &&
+      taskUi.resultHidden === true &&
+      taskUi.bodyText.indexOf(ESSAY_ZH_REFERENCE) === -1,
+      JSON.stringify({ source: taskUi.sourceText.slice(0, 40), ref: taskUi.referenceText, resultHidden: taskUi.resultHidden }));
+    check('B2-10 the selected words and the answer textarea are shown with GRADE disabled',
+      taskUi.chips.indexOf('学习') !== -1 && taskUi.chips.indexOf('朋友') !== -1 &&
+      taskUi.hasAnswerBox === true && taskUi.gradeDisabled === true,
+      JSON.stringify({ chips: taskUi.chips, gradeDisabled: taskUi.gradeDisabled }));
+
+    // B2-11: typing alone never grades; GRADE unlocks on non-empty answer.
+    await page.locator('#essay-answer').fill('   ');
+    await wait(120);
+    const blankAnswer = await essayUi(page);
+    check('B2-11 a whitespace-only answer keeps GRADE disabled and sends nothing',
+      blankAnswer.gradeDisabled === true && h.aiLog.length === 1,
+      JSON.stringify({ disabled: blankAnswer.gradeDisabled, requests: h.aiLog.length }));
+
+    await page.locator('#essay-answer').fill('My friend and I go to park early. We drink tea and talk.');
+    await wait(120);
+    const filledAnswer = await essayUi(page);
+    check('B2-12 a non-empty answer enables GRADE without any request',
+      filledAnswer.gradeDisabled === false && h.aiLog.length === 1,
+      JSON.stringify({ disabled: filledAnswer.gradeDisabled, requests: h.aiLog.length }));
+
+    // B2-13: the grade request carries everything the server needs.
+    await clickGenerate(page, '#essay-grade-btn', 'essay_grade', 'ready');
+    const gradeReq = h.aiLog[1];
+    check('B2-13 grade sends task essay_grade with hsk/direction/size/words/source_text/answer',
+      !!gradeReq && gradeReq.body.task === 'essay_grade' &&
+      gradeReq.body.hsk_level === 1 && gradeReq.body.direction === 'en-zh' &&
+      gradeReq.body.size === 'small' &&
+      gradeReq.body.source_text === ESSAY_EN_SOURCE &&
+      gradeReq.body.answer === 'My friend and I go to park early. We drink tea and talk.' &&
+      (gradeReq.body.words || []).map((w) => w.word_id).join(',') === 'w1,w2' &&
+      Object.keys(gradeReq.body).sort().join(',') === 'answer,direction,hsk_level,size,source_text,task,words',
+      JSON.stringify(gradeReq && gradeReq.body));
+
+    // B2-14: score, mistakes, feedback and the reference all render after grade.
+    const graded = await essayUi(page);
+    check('B2-14 grading renders score, specific mistakes, feedback and the reference',
+      /SCORE: 78 \/ 100/.test(graded.score) &&
+      graded.resultVisible === true &&
+      /go to park/.test(graded.mistakes) && /went to the park/.test(graded.mistakes) &&
+      /past tense/.test(graded.mistakes) &&
+      /Your meaning is clear/.test(graded.feedback) &&
+      graded.referenceText === ESSAY_ZH_REFERENCE,
+      JSON.stringify({ score: graded.score, mistakes: graded.mistakes.slice(0, 60) }));
+
+    // B2-14b: used_word_ids from the server are reported, intersected with what
+    // was actually requested (a provider claim can never add an unsent id).
+    const usedState = await aiState(page);
+    check('B2-14b server used_word_ids are reported, bounded by the request',
+      Array.isArray(usedState.essay.usedWordIds) &&
+      usedState.essay.usedWordIds.join(',') === 'w1,w2' &&
+      usedState.essay.usedWordIds.every((id) => ['w1', 'w2'].indexOf(id) !== -1) &&
+      /ESSAY READY/.test((await essayUi(page)).status),
+      JSON.stringify(usedState.essay.usedWordIds));
+
+    // Graded text is inserted as text, never parsed as markup. The DOM shape is
+    // the evidence: only inert layout wrappers may exist under each graded
+    // node. The hostile payload itself (<img onerror>) is exercised by the
+    // B2-16 'html' case, which must reject the whole grade instead.
+    check('B2-15 score/mistakes/feedback/reference are text nodes, not injected HTML',
+      await page.evaluate(() => {
+        const allowed = ['UL', 'LI', 'SPAN', 'P', 'DIV'];
+        return ['essay-score', 'essay-mistakes', 'essay-feedback', 'essay-reference'].every((id) => {
+          const el = document.getElementById(id);
+          if (!el) return false;
+          // A sink that used innerHTML on this payload would materialise the
+          // fixture's <img onerror> as an IMG element. Layout wrappers are the
+          // only elements permitted, so any payload tag fails this.
+          if (el.querySelector('img,script,b,i,a,iframe,svg,object,embed') !== null) return false;
+          return Array.from(el.querySelectorAll('*')).every((n) => allowed.indexOf(n.tagName) !== -1);
+        });
+      }));
+
+    // ---- malformed grade responses are all-or-nothing ----
+    const gradeFailures = [
+      ['bad_score', 'a score outside 0..100'],
+      ['float_score', 'a non-integer score'],
+      ['too_many', 'more than 20 mistakes'],
+      ['html', 'markup in a mistake explanation'],
+      ['long_field', 'an over-long mistake field'],
+      ['no_feedback', 'a missing feedback string']
+    ];
+    let gradeFailOk = true;
+    for (const [kind, label] of gradeFailures) {
+      mode.grade = kind;
+      const before = h.aiLog.length;
+      // Sample `settled` BEFORE the click inside clickGenerate: a fast mocked
+      // reply can land before an after-the-fact sample, which would hang.
+      await clickGenerate(page, '#essay-grade-btn', 'essay_grade', 'error');
+      const bad = await essayUi(page);
+      const ok = bad.resultHidden === true && bad.score === '' && bad.referenceText === '' &&
+        bad.sourceText === ESSAY_EN_SOURCE &&
+        h.aiLog.length === before + 1;
+      if (!ok) {
+        gradeFailOk = false;
+        check('B2-16 ' + label + ' is rejected', false, JSON.stringify({ score: bad.score, ref: bad.referenceText }));
+      }
+    }
+    check('B2-16 every malformed grade is rejected whole and the task stays intact',
+      gradeFailOk, 'cases=' + gradeFailures.length);
+
+    mode.grade = 'valid';
+
+    // ---- cap / failure on grade keep the answer and the source ----
+    mode.grade = 'cap';
+    await clickGenerate(page, '#essay-grade-btn', 'essay_grade', 'cap');
+    const capGrade = await essayUi(page);
+    check('B2-17 grade cap shows explicit limit copy, keeps source + answer, paints no result',
+      /AI DAILY LIMIT REACHED/.test(capGrade.gradeStatus) &&
+      capGrade.sourceText === ESSAY_EN_SOURCE &&
+      capGrade.answer === 'My friend and I go to park early. We drink tea and talk.' &&
+      capGrade.resultHidden === true &&
+      capGrade.gradeDisabled === false,
+      JSON.stringify({ status: capGrade.gradeStatus, answer: capGrade.answer.slice(0, 20) }));
+
+    mode.grade = 'fail';
+    await clickGenerate(page, '#essay-grade-btn', 'essay_grade', 'error');
+    const failGrade = await essayUi(page);
+    check('B2-18 grade failure is honest and preserves source, answer and selection',
+      /AI UNAVAILABLE/.test(failGrade.gradeStatus) && /NOT GRADED/.test(failGrade.gradeStatus) &&
+      failGrade.sourceText === ESSAY_EN_SOURCE &&
+      failGrade.answer === 'My friend and I go to park early. We drink tea and talk.' &&
+      failGrade.selected.join(',') === 'w1,w2' &&
+      failGrade.resultHidden === true,
+      JSON.stringify({ status: failGrade.gradeStatus }));
+
+    mode.grade = 'valid';
+
+    // ---- editing the answer after a grade drops the grade, not the task ----
+    // A rendered score/mistakes/reference describe the answer that was graded.
+    // Once the text changes they must go, while the task and the typed text stay
+    // so the learner never loses work they just wrote.
+    await clickGenerate(page, '#essay-grade-btn', 'essay_grade', 'ready');
+    await page.locator('#essay-answer').fill('My friend and I go to park early. We drink tea and talk!');
+    await wait(150);
+    const afterEdit = await essayUi(page);
+    check('B2-18b editing a graded answer drops the grade and keeps the task',
+      afterEdit.resultHidden === true && afterEdit.score === '' &&
+      afterEdit.referenceText === '' && afterEdit.mistakes === '' &&
+      afterEdit.gradeStatus === '' &&
+      afterEdit.taskVisible === true && afterEdit.sourceText === ESSAY_EN_SOURCE &&
+      afterEdit.answer === 'My friend and I go to park early. We drink tea and talk!' &&
+      afterEdit.gradeDisabled === false,
+      JSON.stringify({ score: afterEdit.score, status: afterEdit.gradeStatus, answer: afterEdit.answer.slice(-8) }));
+    // Retype the answer so GRADE is usable again for the regenerate test below.
+    await page.locator('#essay-answer').fill('My friend and I go to park early. We drink tea and talk.');
+    await wait(120);
+
+    // ---- regenerate clears the previous grade and the answer ----
+    await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+    const regenerated = await essayUi(page);
+    check('B2-19 regenerating drops the grade, the answer and the reference',
+      regenerated.resultHidden === true && regenerated.answer === '' &&
+      regenerated.referenceText === '' && regenerated.gradeDisabled === true &&
+      regenerated.sourceText === ESSAY_EN_SOURCE,
+      JSON.stringify({ answer: regenerated.answer, resultHidden: regenerated.resultHidden }));
+
+    // ---- malformed generation responses ----
+    const genFailures = [
+      ['markup', 'markup in source_text'],
+      ['wrong_language', 'a Chinese source for en-zh'],
+      ['missing_reference', 'a missing reference translation']
+    ];
+    let genFailOk = true;
+    for (const [kind, label] of genFailures) {
+      mode.gen = kind;
+      await clickGenerate(page, '#essay-generate-btn', 'essay', 'error');
+      const badGen = await essayUi(page);
+      const ok = badGen.taskVisible === false && badGen.resultHidden === true &&
+        /AI UNAVAILABLE/.test(badGen.status);
+      if (!ok) {
+        genFailOk = false;
+        check('B2-20 ' + label + ' is rejected', false, JSON.stringify({ status: badGen.status, task: badGen.taskVisible }));
+      }
+    }
+    check('B2-20 every malformed essay is rejected whole with honest copy',
+      genFailOk, 'cases=' + genFailures.length);
+
+    mode.gen = 'cap';
+    await clickGenerate(page, '#essay-generate-btn', 'essay', 'cap');
+    const capGen = await essayUi(page);
+    check('B2-21 generation cap shows explicit limit copy, re-enables GENERATE, paints nothing',
+      /AI DAILY LIMIT REACHED/.test(capGen.status) && capGen.generateDisabled === false &&
+      capGen.taskVisible === false,
+      JSON.stringify({ status: capGen.status }));
+
+    mode.gen = 'fail';
+    await clickGenerate(page, '#essay-generate-btn', 'essay', 'error');
+    const failGen = await essayUi(page);
+    check('B2-22 generation failure is reported, never faked',
+      /AI UNAVAILABLE/.test(failGen.status) && /NO ESSAY/.test(failGen.status) &&
+      failGen.taskVisible === false,
+      JSON.stringify({ status: failGen.status }));
+
+    mode.gen = 'valid';
+
+    // B2-23: re-picking the value a selector already has is not a change, so it
+    // must not discard the task. A learner who re-opens the size dropdown and
+    // taps the same option should not lose the essay they are translating.
+    await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+    const logAfterGenerate = h.aiLog.length;
+    await page.locator('#essay-size-select').selectOption('small');
+    await page.locator('#essay-direction-select').selectOption('en-zh');
+    await wait(200);
+    const sameValue = await essayUi(page);
+    const sameValueState = await aiState(page);
+    check('B2-23 re-selecting the current direction/size keeps the generated task',
+      sameValue.taskVisible === true && sameValue.sourceText === ESSAY_EN_SOURCE &&
+      sameValueState.essay.status === 'ready' &&
+      sameValueState.essay.hasItem === true && h.aiLog.length === logAfterGenerate,
+      JSON.stringify({ status: sameValueState.essay.status, task: sameValue.taskVisible, requests: h.aiLog.length }));
+
+    // ---- the deck is the hard bound on what can be selected ----
+    // Generate a task, then shrink the deck to a single word. Whatever guard
+    // fires first (leaving the tab or noticing the deck), the user-visible
+    // contract is the same: no task is left on screen and GENERATE is disabled,
+    // because a one-word deck can never produce an essay.
+    await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+    await page.locator('.study-tab[data-study-mode="bank"]').click();
+    for (const id of ['w2', 'w5', 'w9', 'w13', 'w18']) {
+      await page.locator('#saved-bank-grid [data-save="' + id + '"]').first().click();
+      await wait(60);
+    }
+    await openSavedTab(page, 'essay');
+    const thinDeck = await essayUi(page);
+    const thinDeckState = await aiState(page);
+    check('B2-24 a one-word deck leaves no task and disables GENERATE',
+      thinDeck.wordIds.join(',') === 'w1' &&
+      thinDeck.generateDisabled === true && thinDeck.taskVisible === false &&
+      thinDeckState.essay.status === 'idle' && thinDeckState.essay.hasItem === false &&
+      /AT LEAST 2/.test(thinDeck.status),
+      JSON.stringify({ words: thinDeck.wordIds, status: thinDeck.status }));
+
+    // An empty deck shows the explicit empty state instead of a bare panel.
+    await page.locator('.study-tab[data-study-mode="bank"]').click();
+    await page.locator('#saved-bank-grid [data-save="w1"]').first().click();
+    await wait(120);
+    await openSavedTab(page, 'essay');
+    const emptyDeck = await page.evaluate(() => ({
+      innerHidden: document.getElementById('essay-inner').classList.contains('hidden'),
+      emptyHidden: document.getElementById('essay-empty').classList.contains('hidden'),
+      emptyText: document.getElementById('essay-empty').textContent,
+      status: document.getElementById('essay-status').textContent,
+      boxes: document.querySelectorAll('#essay-word-list input[type="checkbox"]').length
     }));
-    check('B2-4 a cloze repeating the target is rejected and the saved prompt survives',
-      afterRepeat.status === 'AI UNAVAILABLE — USING SAVED CONTENT' &&
-      afterRepeat.prompt === '我每天 [ ___ ] 中文。',
-      JSON.stringify(afterRepeat));
+    check('B2-25 an empty deck shows the explicit empty state with no word rows',
+      emptyDeck.innerHidden === true && emptyDeck.emptyHidden === false &&
+      /DECK EMPTY/.test(emptyDeck.emptyText) && emptyDeck.boxes === 0,
+      JSON.stringify(emptyDeck));
 
-    mode.cloze = 'cap';
-    await clickGenerate(page, '#cloze-ai-btn', 'cloze', 'cap');
-    check('B2-5 cap_reached keeps the shared limit copy for cloze',
-      (await panelText(page, 'cloze-ai-status')) === 'AI DAILY LIMIT REACHED — USING SAVED CONTENT');
+    check('B2-26 no page errors in the essay section', h.errors.length === 0, h.errors.join(' | '));
+    await h.ctx.close();
+  }
 
-    check('B2-6 no page errors in the cloze section', h.errors.length === 0, h.errors.join(' | '));
+  // =========================================================================
+  // B3. ESSAY WRITING: the zh-en direction, and stale guards on selection /
+  //     direction / size / tab / session swaps.
+  // =========================================================================
+  {
+    const mode = { delay: 0 };
+    const h = await makeHarness('B3', {
+      aiHandler: (body) => {
+        if (!body) return { status: 400, body: { ok: false, error: 'bad_request' } };
+        if (body.task === 'essay_generate') {
+          // Answer in the direction that was REQUESTED: the client mirror
+          // rejects a zh-en-shaped item for an en-zh request (and vice versa),
+          // so a fixed direction here would fake a failure rather than test one.
+          const item = essayFixture(body.direction === 'zh-en' ? 'zh-en' : 'en-zh');
+          if (mode.delay) return { delayMs: mode.delay, status: 200, body: { ok: true, item: item } };
+          return { status: 200, body: { ok: true, item: item } };
+        }
+        if (body.task === 'essay_grade') {
+          if (mode.delay) return { delayMs: mode.delay, status: 200, body: { ok: true, item: ESSAY_GRADE_ITEM } };
+          return { status: 200, body: { ok: true, item: ESSAY_GRADE_ITEM } };
+        }
+        return { status: 200, body: { ok: false, error: 'generation_failed' } };
+      }
+    });
+    const { page } = h;
+    await openSavedTab(page, 'essay');
+    await clickEssayWord(page, 'w1');
+    await clickEssayWord(page, 'w2');
+    await page.locator('#essay-direction-select').selectOption('zh-en');
+    await wait(120);
+
+    // B3-1/B3-2: zh-en sends the Chinese source and shows Chinese pregrade.
+    await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+    const zhReq = h.aiLog[0];
+    const zhUi = await essayUi(page);
+    check('B3-1 zh-en sends direction=zh-en and the same bounded word context',
+      zhReq.body.direction === 'zh-en' && zhReq.body.size === 'small' &&
+      (zhReq.body.words || []).length === 2,
+      JSON.stringify(zhReq.body.direction));
+    check('B3-2 zh-en shows the CHINESE source only and hides the English reference',
+      zhUi.taskLabel.indexOf('CHINESE') !== -1 &&
+      zhUi.sourceText === ESSAY_ZH_REFERENCE &&
+      zhUi.referenceText === '' &&
+      zhUi.bodyText.indexOf(ESSAY_EN_SOURCE) === -1,
+      JSON.stringify({ label: zhUi.taskLabel, src: zhUi.sourceText.slice(0, 20) }));
+
+    // B3-3: grading zh-en keeps the same contract.
+    await page.locator('#essay-answer').fill('My friend and I went to the park in the morning.');
+    await clickGenerate(page, '#essay-grade-btn', 'essay_grade', 'ready');
+    const zhGradeReq = h.aiLog[1];
+    check('B3-3 zh-en grade sends the Chinese source_text and the English answer',
+      zhGradeReq.body.direction === 'zh-en' &&
+      zhGradeReq.body.source_text === ESSAY_ZH_REFERENCE &&
+      zhGradeReq.body.answer === 'My friend and I went to the park in the morning.' &&
+      (await essayUi(page)).referenceText === ESSAY_EN_SOURCE,
+      JSON.stringify({ dir: zhGradeReq.body.direction }));
+
+    // B3-4: changing the SELECTION mid-flight abandons the reply.
+    mode.delay = 900;
+    await clickExpectLoading(page, '#essay-generate-btn', 'essay');
+    // Add a 3rd word mid-flight: the selection still holds the 2-word minimum,
+    // so a cleared task proves the seq guard, not a disabled button.
+    await clickEssayWord(page, 'w5');
+    await wait(1400);
+    const staleSelection = await aiState(page);
+    const staleSelectionUi = await essayUi(page);
+    check('B3-4 a delayed essay never paints after the word selection changes',
+      staleSelection.essay.status === 'idle' && staleSelection.essay.hasItem === false &&
+      staleSelectionUi.taskVisible === false && staleSelectionUi.resultHidden === true &&
+      staleSelectionUi.selected.length === 3 && staleSelectionUi.generateDisabled === false,
+      JSON.stringify({ state: staleSelection.essay.status, sel: staleSelectionUi.selected }));
+
+    // B3-5: changing the DIRECTION mid-flight abandons the reply. The direction
+    // is still zh-en from B3-1, so this selects the OTHER value: re-picking the
+    // same value is not a change and must not invalidate anything.
+    await unclickEssayWord(page, 'w5');
+    await wait(120);
+    mode.delay = 900;
+    await clickExpectLoading(page, '#essay-generate-btn', 'essay');
+    await page.locator('#essay-direction-select').selectOption('en-zh');
+    await wait(1400);
+    const staleDir = await aiState(page);
+    const staleDirUi = await essayUi(page);
+    check('B3-5 a delayed essay never paints after the direction changes',
+      staleDir.essay.status === 'idle' && staleDir.essay.hasItem === false &&
+      staleDir.essay.direction === 'en-zh' && staleDirUi.taskVisible === false &&
+      staleDirUi.direction === 'en-zh',
+      JSON.stringify({ state: staleDir.essay, dir: staleDirUi.direction }));
+
+    // B3-6: changing the SIZE mid-flight abandons the reply.
+    await page.locator('#essay-size-select').selectOption('small');
+    await wait(120);
+    mode.delay = 900;
+    await clickExpectLoading(page, '#essay-generate-btn', 'essay');
+    await page.locator('#essay-size-select').selectOption('big');
+    await wait(1400);
+    const staleSize = await aiState(page);
+    const staleSizeUi = await essayUi(page);
+    check('B3-6 a delayed essay never paints after the size changes',
+      staleSize.essay.status === 'idle' && staleSize.essay.size === 'big' &&
+      staleSize.essay.hasItem === false && staleSizeUi.taskVisible === false,
+      JSON.stringify({ state: staleSize.essay.status, size: staleSize.essay.size }));
+
+    // B3-7: leaving the tab mid-flight abandons the reply and clears the panel.
+    await page.locator('#essay-size-select').selectOption('small');
+    await wait(120);
+    mode.delay = 900;
+    await clickExpectLoading(page, '#essay-generate-btn', 'essay');
+    await page.locator('.study-tab[data-study-mode="audio"]').click();
+    await wait(1400);
+    const staleTab = await aiState(page);
+    check('B3-7 a delayed essay never paints after leaving the tab',
+      staleTab.essay.status === 'idle' && staleTab.essay.hasItem === false,
+      JSON.stringify(staleTab.essay));
+
+    // B3-8: a session swap mid-flight drops the task, the selection and the
+    // direction, and re-entering the tab starts clean.
+    mode.delay = 900;
+    await openSavedTab(page, 'essay');
+    await clickEssayWord(page, 'w1');
+    await clickEssayWord(page, 'w2');
+    await clickExpectLoading(page, '#essay-generate-btn', 'essay');
+    await page.evaluate(() => window.__testAuthEmit('SIGNED_IN', {
+      access_token: 'eyJhbGciOiJIUzI1NiJ9.essay-second',
+      user: { id: 'user-essay-other', email: 'essay-other@example.com' }
+    }));
+    await wait(1400);
+    const afterSwap = await aiState(page);
+    await openSavedTab(page, 'essay');
+    const swapUi = await essayUi(page);
+    check('B3-8 a session swap discards the in-flight essay, the selection and the direction',
+      afterSwap.essay.status === 'idle' && afterSwap.essay.hasItem === false &&
+      afterSwap.essay.wordIds.length === 0 &&
+      swapUi.selected.length === 0 && swapUi.taskVisible === false &&
+      swapUi.direction === 'en-zh' && swapUi.size === 'small',
+      JSON.stringify({ state: afterSwap.essay, sel: swapUi.selected, dir: swapUi.direction }));
+
+    // B3-9: generated essays never persist across a reload.
+    mode.delay = 0;
+    await clickEssayWord(page, 'w1');
+    await clickEssayWord(page, 'w2');
+    await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+    await reboot(page);
+    await openSavedTab(page, 'essay');
+    const afterReload = await essayUi(page);
+    check('B3-9 a generated essay never survives a reload',
+      afterReload.taskVisible === false && afterReload.selected.length === 0 &&
+      afterReload.sourceText === '',
+      JSON.stringify({ task: afterReload.taskVisible, sel: afterReload.selected }));
+
+    check('B3-10 no page errors in the zh-en/stale section', h.errors.length === 0, h.errors.join(' | '));
+    await h.ctx.close();
+  }
+
+  // =========================================================================
+  // B4. Per-task abort budget. The Edge Function allows 25s for short tasks and
+  //     60s for passage/essay (index.ts:timeoutFor). A client budget shorter
+  //     than the server's would abort responses the server was going to deliver,
+  //     so the mirror is asserted against the real function, not a comment.
+  // =========================================================================
+  {
+    const h = await makeHarness('B4', {
+      aiHandler: (body) => {
+        if (!body) return { status: 400, body: { ok: false, error: 'bad_request' } };
+        return { status: 200, body: { ok: false, error: 'generation_failed' } };
+      }
+    });
+    const { page } = h;
+    await openSavedTab(page, 'examples');
+    const budgets = await page.evaluate(() => ({
+      sentence: window.__kiroshiAI.timeoutMs('sentence'),
+      cloze: window.__kiroshiAI.timeoutMs('cloze'),
+      passage: window.__kiroshiAI.timeoutMs('passage'),
+      essayGenerate: window.__kiroshiAI.timeoutMs('essay_generate'),
+      essayGrade: window.__kiroshiAI.timeoutMs('essay_grade')
+    }));
+    check('B4-1 short tasks keep a 25s budget',
+      budgets.sentence === 25000 && budgets.cloze === 25000,
+      JSON.stringify(budgets));
+    check('B4-2 passage and both essay tasks get the 60s long-form budget',
+      budgets.passage === 60000 && budgets.essayGenerate === 60000 &&
+      budgets.essayGrade === 60000,
+      JSON.stringify(budgets));
+    check("B4-3 no task is ever given a budget below the server's, and none is unbounded",
+      Object.keys(budgets).every((k) => budgets[k] >= 25000 && budgets[k] <= 60000),
+      JSON.stringify(budgets));
+    // An unknown/absent task must fall back to the SHORT budget: guessing long
+    // would turn a broken call into a two-minute hang.
+    const unknownBudget = await page.evaluate(() => ({
+      undef: window.__kiroshiAI.timeoutMs(undefined),
+      bogus: window.__kiroshiAI.timeoutMs('not_a_task')
+    }));
+    check('B4-4 an unknown task falls back to the short budget',
+      unknownBudget.undef === 25000 && unknownBudget.bogus === 25000,
+      JSON.stringify(unknownBudget));
+
+    // The budget must be applied to the REAL fetch, not merely exported. Waiting an
+    // actual 25s/60s is impractical, so this instruments the browser primitives
+    // the client uses: capture the delay the client arms, fire that timer for
+    // real, and prove the abort reason reaches the UI as a failure (the stale
+    // guard then keeps the panel honest). This is the regression that mattered —
+    // a 20s client budget aborting a valid 45s server response.
+    const abortWiring = await page.evaluate(() => {
+      const RealAC = window.AbortController;
+      const RealSetTimeout = window.setTimeout;
+      const RealFetch = window.fetch;
+      const state = { delays: [], aborted: 0, pending: null, signals: [] };
+      window.AbortController = function () {
+        const ctl = new RealAC();
+        const realAbort = ctl.abort.bind(ctl);
+        ctl.abort = function () { state.aborted += 1; realAbort(); };
+        return ctl;
+      };
+      // Capture only the long-form budget; run everything else normally.
+      window.setTimeout = function (fn, ms) {
+        if (ms === 25000 || ms === 60000) {
+          state.delays.push(ms);
+          state.pending = fn;
+          return 0;
+        }
+        return RealSetTimeout.apply(window, arguments);
+      };
+      // Models a provider still generating: never resolves on its own, but
+      // rejects the moment the client's abort signal fires.
+      window.fetch = function (url, opts) {
+        const signal = opts && opts.signal;
+        state.signals.push(!!signal);
+        return new Promise(function (resolve, reject) {
+          if (signal) {
+            signal.addEventListener('abort', function () {
+              const err = new Error('aborted');
+              err.name = 'AbortError';
+              reject(err);
+            });
+          }
+        });
+      };
+      const restore = function () {
+        window.setTimeout = RealSetTimeout;
+        window.fetch = RealFetch;
+        window.AbortController = RealAC;
+      };
+      // Not awaited: the in-flight request only settles once the timer fires.
+      window.__kiroshiAI.generate('passage');
+      return new Promise(function (resolve) {
+        // Let the client reach fetch and arm its timer, then fire it for real.
+        RealSetTimeout(function () {
+          const armed = state.delays.slice();
+          const hadSignal = state.signals.length > 0 && state.signals[0] === true;
+          if (typeof state.pending === 'function') state.pending();
+          RealSetTimeout(function () {
+            const out = { armed: armed, aborted: state.aborted, hadSignal: hadSignal };
+            restore();
+            resolve(out);
+          }, 100);
+        }, 100);
+      });
+    });
+    check('B4-5 the long-form passage arms the 60s budget, not 25s or 20s',
+      abortWiring.armed.length > 0 && abortWiring.armed.indexOf(60000) !== -1 &&
+      abortWiring.armed.indexOf(25000) === -1 && abortWiring.hadSignal === true,
+      JSON.stringify(abortWiring));
+    check('B4-6 firing the armed timer aborts the in-flight request',
+      abortWiring.aborted >= 1, JSON.stringify(abortWiring));
+    // And the aborted call must be applied as a failure, never left hanging or
+    // quietly reported as ready. `settled` advancing proves the abort actually
+    // reached the UI path (nothing else in this harness generated a passage).
+    await wait(200);
+    const afterAbort = (await aiState(page)).passage;
+    check('B4-7 an aborted long-form request settles as an error, not ready',
+      afterAbort.status === 'error' && afterAbort.settled >= 1,
+      JSON.stringify({ status: afterAbort.status, settled: afterAbort.settled }));
+
+    check('B4-8 no page errors in the timeout section', h.errors.length === 0,
+      h.errors.join(' | '));
     await h.ctx.close();
   }
 
@@ -1281,6 +2197,12 @@ try {
           if (body.task === 'sentence') {
             return { status: 200, body: { ok: true, cached: false, items: sentenceBatch(body.hanzi, body.count || 3) } };
           }
+          if (body.task === 'essay_generate') {
+            return { status: 200, body: { ok: true, cached: false, item: essayFixture(body.direction === 'zh-en' ? 'zh-en' : 'en-zh') } };
+          }
+          if (body.task === 'essay_grade') {
+            return { status: 200, body: { ok: true, item: ESSAY_GRADE_ITEM } };
+          }
           if (body.task === 'passage') {
             return { status: 200, body: { ok: true, cached: false, item: PASSAGE_ITEM } };
           }
@@ -1313,6 +2235,10 @@ try {
         masterHit.ok === true, JSON.stringify(masterHit));
 
       await openSavedTab(page, 'examples');
+      // Pin the source word so the sentence is deterministic: with RANDOM the
+      // batch could be built around any saved word, and the lookup assertions
+      // below address 学习 by name.
+      await page.locator('#examples-word-select').selectOption('w1');
       const wordHit = await clickTargetReport(page, '#examples-word-select');
       check('F3 [' + vp.name + '] word selector is the topmost target', wordHit.ok === true,
         JSON.stringify(wordHit));
@@ -1327,19 +2253,116 @@ try {
       check('F6 [' + vp.name + '] a plain click generates the batch',
         (await examplesUi(page)).cards === 3);
 
+      // The sentence words are the new interactive surface: each one must be a
+      // real hit target at both widths, and its detail must fit the panel.
+      const exampleWordHit = await clickTargetReport(
+        page, '#examples-results button[data-examples-word="学习"]');
+      check('F6a [' + vp.name + '] a tappable sentence word is the topmost target',
+        exampleWordHit.ok === true, JSON.stringify(exampleWordHit));
+      await clickExamplesWord(page, '学习');
+      await wait(120);
+      const lookupUi = await examplesLookupUi(page);
+      check('F6b [' + vp.name + '] tapping the word opens its detail',
+        lookupUi.openCount === 1 && /xué xí/.test(lookupUi.anyDetailText),
+        JSON.stringify({ open: lookupUi.openCount }));
+      const examplesOverflow = await page.evaluate(() => {
+        const panel = document.getElementById('study-panel-examples');
+        const offenders = [];
+        panel.querySelectorAll('*').forEach((el) => {
+          if (el.tagName === 'OPTION' || el.tagName === 'BR') return;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) return;
+          if (r.right > window.innerWidth + 1 || r.left < -1) {
+            offenders.push((el.id ? '#' + el.id : el.tagName.toLowerCase()) + ':' +
+              Math.round(r.left) + '-' + Math.round(r.right));
+          }
+        });
+        return {
+          offenders: offenders.slice(0, 5),
+          count: offenders.length,
+          panelScroll: panel.scrollWidth,
+          panelClient: panel.clientWidth
+        };
+      });
+      check('F6c [' + vp.name + '] the worded sentence and its detail never overflow',
+        examplesOverflow.count === 0 &&
+        examplesOverflow.panelScroll <= examplesOverflow.panelClient + 1,
+        JSON.stringify(examplesOverflow));
+      await page.keyboard.press('Escape');
+      await wait(80);
+
+      // ESSAY WRITING: the new controls must be real hit targets at both
+      // widths, and the multi-select must actually take a click.
+      await openSavedTab(page, 'essay');
+      const essayDirHit = await clickTargetReport(page, '#essay-direction-select');
+      check('F7 [' + vp.name + '] essay direction selector is the topmost target',
+        essayDirHit.ok === true, JSON.stringify(essayDirHit));
+      const essaySizeHit = await clickTargetReport(page, '#essay-size-select');
+      check('F8 [' + vp.name + '] essay size selector is the topmost target',
+        essaySizeHit.ok === true, JSON.stringify(essaySizeHit));
+      const essayWordHit = await clickTargetReport(
+        page, '#essay-word-list input[type="checkbox"][data-essay-word="w1"]');
+      check('F9 [' + vp.name + '] a saved-word checkbox is the topmost target',
+        essayWordHit.ok === true, JSON.stringify(essayWordHit));
+      await clickEssayWord(page, 'w1');
+      await clickEssayWord(page, 'w2');
+      const essayGenHit = await clickTargetReport(page, '#essay-generate-btn');
+      check('F10 [' + vp.name + '] essay GENERATE is the topmost target',
+        essayGenHit.ok === true, JSON.stringify(essayGenHit));
+      await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+      const essayAnswerHit = await clickTargetReport(page, '#essay-answer');
+      check('F11 [' + vp.name + '] the essay answer box is the topmost target',
+        essayAnswerHit.ok === true, JSON.stringify(essayAnswerHit));
+      await page.locator('#essay-answer').fill('A short learner translation.');
+      const essayGradeHit = await clickTargetReport(page, '#essay-grade-btn');
+      check('F12 [' + vp.name + '] essay GRADE is the topmost target',
+        essayGradeHit.ok === true, JSON.stringify(essayGradeHit));
+      await clickGenerate(page, '#essay-grade-btn', 'essay_grade', 'ready');
+      check('F13 [' + vp.name + '] a plain click grades the essay and paints the score',
+        /SCORE:/.test((await essayUi(page)).score));
+
+      // The task must not overflow its own panel at either width. `<option>`
+      // boxes are excluded: a closed select reports its options at odd widths in
+      // some engines, and they are not visible layout anyway.
+      const essayOverflow = await page.evaluate(() => {
+        const panel = document.getElementById('study-panel-essay');
+        const offenders = [];
+        panel.querySelectorAll('*').forEach((el) => {
+          if (el.tagName === 'OPTION' || el.tagName === 'BR') return;
+          const r = el.getBoundingClientRect();
+          // A node with no box (display:none, e.g. the hidden empty state or a
+          // collapsed result card) cannot overflow anything.
+          if (r.width === 0 && r.height === 0) return;
+          if (r.right > window.innerWidth + 1 || r.left < -1) {
+            offenders.push((el.id ? '#' + el.id : el.tagName.toLowerCase()) + ':' +
+              Math.round(r.left) + '-' + Math.round(r.right));
+          }
+        });
+        return {
+          offenders: offenders.slice(0, 5),
+          count: offenders.length,
+          panelScroll: panel.scrollWidth,
+          panelClient: panel.clientWidth,
+          viewport: window.innerWidth
+        };
+      });
+      check('F14 [' + vp.name + '] no essay control overflows the viewport horizontally',
+        essayOverflow.count === 0 && essayOverflow.panelScroll <= essayOverflow.panelClient + 1,
+        JSON.stringify(essayOverflow));
+
       await openReading(page);
       const sizeHit = await clickTargetReport(page, '#reader-size-select');
-      check('F7 [' + vp.name + '] passage size selector is the topmost target', sizeHit.ok === true,
+      check('F15 [' + vp.name + '] passage size selector is the topmost target', sizeHit.ok === true,
         JSON.stringify(sizeHit));
       const readHit = await clickTargetReport(page, '#reader-ai-btn');
-      check('F8 [' + vp.name + '] GENERATE PASSAGE is the topmost target', readHit.ok === true,
+      check('F16 [' + vp.name + '] GENERATE PASSAGE is the topmost target', readHit.ok === true,
         JSON.stringify(readHit));
       await clickGenerate(page, '#reader-ai-btn', 'passage', 'ready');
       const deleteHit = await clickTargetReport(page, '#reader-delete-btn');
-      check('F9 [' + vp.name + '] DELETE on a generated passage is the topmost target',
+      check('F17 [' + vp.name + '] DELETE on a generated passage is the topmost target',
         deleteHit.ok === true, JSON.stringify(deleteHit));
 
-      check('F10 [' + vp.name + '] no page errors in the layout section',
+      check('F18 [' + vp.name + '] no page errors in the layout section',
         h.errors.length === 0, h.errors.join(' | '));
       await h.ctx.close();
     }

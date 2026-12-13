@@ -17,6 +17,11 @@ import {
   BATCH_MAX,
   BATCH_MIN,
   DAILY_USER_CAP,
+  ESSAY_DIRECTIONS,
+  ESSAY_TASKS,
+  MAX_ESSAY_ANSWER_CHARS,
+  MAX_ESSAY_MISTAKES,
+  MAX_ESSAY_SOURCE_CHARS,
   MAX_HANZI_CHARS,
   MAX_REQUEST_BYTES,
   MAX_SAVED_WORDS,
@@ -29,6 +34,8 @@ import {
   buildPrompt,
   countSentences,
   contextDigest,
+  essayBand,
+  essayCacheKey,
   isChineseOnly,
   isPinyinToned,
   parseBearerToken,
@@ -36,6 +43,8 @@ import {
   sentenceBand,
   usedWordIds,
   validateAiOutput,
+  validateEssayGrade,
+  validateEssayOutput,
   validateGenerateRequest,
   validateSentenceBatch,
 } from '../supabase/functions/ai-generate/contract.mjs';
@@ -73,7 +82,11 @@ const wordRequest = {
 // ---------------------------------------------------------------------------
 
 test('contract exports the enum and bounds', () => {
-  assert.deepEqual([...TASKS], ['sentence', 'cloze', 'passage']);
+  assert.deepEqual([...TASKS], [
+    'sentence', 'cloze', 'passage', 'essay_generate', 'essay_grade',
+  ]);
+  assert.deepEqual([...ESSAY_TASKS], ['essay_generate', 'essay_grade']);
+  assert.deepEqual([...ESSAY_DIRECTIONS], ['en-zh', 'zh-en']);
   assert.deepEqual([...PASSAGE_SIZES], ['small', 'average', 'big']);
   assert.equal(DAILY_USER_CAP, 30);
   assert.equal(MAX_REQUEST_BYTES, 32768);
@@ -853,7 +866,14 @@ test('the function source parses and maps failures to the documented statuses', 
   assert.match(fn, /'access-control-allow-origin'/);
   assert.match(fn, /MAX_REQUEST_BYTES/);
   assert.match(fn, /AI_TIMEOUT_MS/);
+  assert.match(fn, /AI_TIMEOUT_LONG_MS/);
   assert.match(fn, /new AbortController\(\)/);
+  // Long-form tasks get the longer timeout; the token budget comes from the
+  // prompt, and a length stop is logged as a bounded label.
+  assert.match(fn, /task === 'passage' \|\| ESSAY_TASKS\.includes\(task\)/);
+  assert.match(fn, /max_tokens: prompt\.maxTokens/);
+  assert.match(fn, /finish_reason === 'length'/);
+  assert.match(fn, /provider:truncated/);
   // Atomic reservation before the provider call; release on failure.
   assert.match(fn, /rpc\/ai_reserve_generation/);
   assert.match(fn, /releaseGeneration\(/);
@@ -901,6 +921,405 @@ test('every cache key shape fits the deployed 240-char DB bound', async () => {
     })),
   });
   assert.ok(worst.length <= DB_MAX, `${worst.length} > ${DB_MAX}`);
+});
+
+// ---------------------------------------------------------------------------
+// Essay: request validation, prompts, cache key, output validation
+// ---------------------------------------------------------------------------
+
+const ESSAY_WORDS = [
+  { word_id: 'w-park', hanzi: '公园', pinyin: 'gōng yuán', meaning: 'park' },
+  { word_id: 'w-apple', hanzi: '苹果', pinyin: 'píng guǒ', meaning: 'apple' },
+];
+
+const essayGenBody = (overrides = {}) => ({
+  task: 'essay_generate',
+  hsk_level: 3,
+  direction: 'en-zh',
+  size: 'small',
+  words: ESSAY_WORDS,
+  ...overrides,
+});
+
+const essayGradeBody = (overrides = {}) => ({
+  task: 'essay_grade',
+  hsk_level: 3,
+  direction: 'en-zh',
+  size: 'small',
+  words: ESSAY_WORDS,
+  source_text: 'I went to the park with my friend and we ate apples.',
+  answer: '我和朋友去了公园，我们吃了苹果。',
+  ...overrides,
+});
+
+test('essay_generate request normalizes direction/size/words and keys on them', () => {
+  const result = validateGenerateRequest(essayGenBody());
+  assert.equal(result.valid, true, result.reason);
+  assert.equal(result.task, 'essay_generate');
+  assert.equal(result.wordKey, 'essay:en-zh:small');
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.context, { direction: 'en-zh', size: 'small', words: ESSAY_WORDS });
+  // Both directions are accepted; size defaults to small.
+  const zhEn = validateGenerateRequest(essayGenBody({ direction: 'zh-en', size: undefined }));
+  assert.equal(zhEn.valid, true);
+  assert.equal(zhEn.context.size, 'small');
+  assert.equal(zhEn.context.direction, 'zh-en');
+});
+
+test('essay_generate enforces direction, size and the 2..20 word bounds', () => {
+  for (const direction of ['', 'zh', 'en_zh']) {
+    assert.equal(validateGenerateRequest(essayGenBody({ direction })).reason, 'bad_direction');
+  }
+  assert.equal(validateGenerateRequest(essayGenBody({ direction: undefined })).reason, 'bad_direction');
+  // Surrounding whitespace is trimmed, not rejected.
+  assert.equal(validateGenerateRequest(essayGenBody({ direction: 'en-zh ' })).valid, true);
+  assert.equal(validateGenerateRequest(essayGenBody({ size: 'huge' })).reason, 'bad_size');
+
+  const word = { word_id: 'w', hanzi: '公园', pinyin: 'gōng yuán', meaning: 'park' };
+  // Under the minimum (empty or one word) and over the cap reject.
+  assert.equal(validateGenerateRequest(essayGenBody({ words: [] })).reason, 'bad_words');
+  assert.equal(validateGenerateRequest(essayGenBody({ words: [word] })).reason, 'bad_words');
+  assert.equal(validateGenerateRequest(essayGenBody({ words: undefined })).reason, 'bad_words');
+  assert.equal(
+    validateGenerateRequest({
+      ...essayGenBody(),
+      words: Array.from({ length: MAX_SAVED_WORDS + 1 }, (_, i) => ({ ...word, word_id: `w-${i}` })),
+    }).reason,
+    'bad_words',
+  );
+  assert.equal(
+    validateGenerateRequest({
+      ...essayGenBody(),
+      words: Array.from({ length: MAX_SAVED_WORDS }, (_, i) => ({ ...word, word_id: `w-${i}` })),
+    }).valid,
+    true,
+  );
+  assert.equal(validateGenerateRequest(essayGenBody({ words: [{ word_id: '', hanzi: '公园' }] })).reason, 'bad_words');
+  assert.equal(validateGenerateRequest(essayGenBody({ words: 'x' })).reason, 'bad_words');
+});
+
+test('essay_generate does not accept a batch count', () => {
+  assert.equal(validateGenerateRequest(essayGenBody({ count: 3 })).reason, 'bad_count');
+});
+
+test('essay_grade requires bounded source_text and answer in opposite languages', () => {
+  const ok = validateGenerateRequest(essayGradeBody());
+  assert.equal(ok.valid, true, ok.reason);
+  assert.equal(ok.context.source_text, 'I went to the park with my friend and we ate apples.');
+  assert.equal(ok.context.answer, '我和朋友去了公园，我们吃了苹果。');
+  assert.equal(ok.wordKey, 'essay:en-zh:small');
+
+  // Both fields required and bounded.
+  assert.equal(validateGenerateRequest(essayGradeBody({ source_text: '' })).reason, 'bad_source_text');
+  assert.equal(validateGenerateRequest(essayGradeBody({ answer: '   ' })).reason, 'bad_answer');
+  assert.equal(
+    validateGenerateRequest(essayGradeBody({ source_text: 'a'.repeat(MAX_ESSAY_SOURCE_CHARS + 1) })).reason,
+    'bad_source_text',
+  );
+  assert.equal(
+    validateGenerateRequest(essayGradeBody({ answer: '我'.repeat(MAX_ESSAY_ANSWER_CHARS + 1) })).reason,
+    'bad_answer',
+  );
+  // Language mismatch: en-zh source must be English and answer Chinese.
+  assert.equal(
+    validateGenerateRequest(essayGradeBody({ source_text: '我去了公园。' })).reason,
+    'bad_source_text',
+  );
+  assert.equal(
+    validateGenerateRequest(essayGradeBody({ answer: 'I went to the park.' })).reason,
+    'bad_answer',
+  );
+  // zh-en mirrors: Chinese source, English answer.
+  const zhEn = validateGenerateRequest(essayGradeBody({
+    direction: 'zh-en',
+    source_text: '我和朋友去了公园。',
+    answer: 'I went to the park with my friend.',
+  }));
+  assert.equal(zhEn.valid, true, zhEn.reason);
+});
+
+test('essay prompts demand strict JSON and the right language per direction', () => {
+  const enZh = validateGenerateRequest(essayGenBody());
+  const a = buildPrompt(enZh, enZh.context);
+  assert.match(a.system, /"source_text"/);
+  assert.match(a.system, /"reference_translation"/);
+  assert.match(a.system, /English: exactly 5 sentences/);
+  assert.match(a.system, /simplified Chinese/);
+  assert.match(a.system, /80-200 Han/);
+  assert.match(a.user, /Saved word: 公园/); // saved word is listed in the user turn
+  assert.match(a.user, /park/);
+  assert.match(a.user, /English source essay/);
+  assert.match(a.user, /公园/);
+
+  const zhEn = validateGenerateRequest(essayGenBody({ direction: 'zh-en', size: 'average' }));
+  const b = buildPrompt(zhEn, zhEn.context);
+  assert.match(b.system, /simplified Chinese: exactly 8 sentences and 130-330 Han/);
+  assert.match(b.system, /reference_translation is natural English|reference_translation is natural English\./);
+  assert.match(b.user, /Chinese source essay/);
+});
+
+test('essay wordsRule points at the Chinese side for both directions', () => {
+  // en-zh: Chinese is the reference, so the saved words belong there.
+  const enZh = validateGenerateRequest(essayGenBody());
+  const a = buildPrompt(enZh, enZh.context).system;
+  assert.match(a, /naturally in reference_translation/);
+  assert.match(a, /Keep source_text entirely in English/);
+  assert.equal(/naturally in source_text/.test(a), false);
+
+  // zh-en: Chinese is the source, so the saved words belong there.
+  const zhEn = validateGenerateRequest(essayGenBody({ direction: 'zh-en' }));
+  const b = buildPrompt(zhEn, zhEn.context).system;
+  assert.match(b, /naturally in source_text/);
+  assert.equal(/naturally in reference_translation/.test(b), false);
+});
+
+test('buildPrompt returns an explicit maxTokens per task and size', () => {
+  const of = (body) => {
+    const request = validateGenerateRequest(body);
+    assert.equal(request.valid, true, request.reason);
+    return buildPrompt(request, request.context).maxTokens;
+  };
+  // Word tasks are always one small item.
+  assert.equal(of(wordRequest), 4000);
+  assert.equal(of({ ...wordRequest, task: 'cloze' }), 4000);
+  assert.equal(of({ ...wordRequest, count: 5 }), 4000);
+  // Passage and essay long-form sizes get the larger budget.
+  assert.equal(of({ task: 'passage', hsk_level: 3, topic: '公园' }), 4000);
+  assert.equal(of({ task: 'passage', hsk_level: 3, topic: '公园', size: 'average' }), 6000);
+  assert.equal(of({ task: 'passage', hsk_level: 3, topic: '公园', size: 'big' }), 6000);
+  assert.equal(of(essayGenBody()), 4000);
+  assert.equal(of(essayGenBody({ size: 'big' })), 6000);
+  assert.equal(of(essayGradeBody()), 4000);
+  assert.equal(of(essayGradeBody({ size: 'average' })), 6000);
+});
+
+test('essay_grade prompt carries the source, the answer and strict mistake JSON', () => {
+  const request = validateGenerateRequest(essayGradeBody());
+  const { system, user } = buildPrompt(request, request.context);
+  assert.match(system, /"score"/);
+  assert.match(system, /"mistakes"/);
+  assert.match(system, /"excerpt"/);
+  assert.match(system, /"correction"/);
+  assert.match(system, /"explanation"/);
+  assert.match(system, /never HTML/);
+  assert.match(system, /at most 20/);
+  assert.match(user, /I went to the park/);
+  assert.match(user, /我和朋友去了公园/);
+  assert.match(user, /公园、苹果/); // target vocabulary listed
+});
+
+test('essayCacheKey is fixed length, order-independent and direction/size aware', async () => {
+  const a = await essayCacheKey({ direction: 'en-zh', size: 'small', words: ESSAY_WORDS });
+  assert.match(a, /^g:[0-9a-f]{32}$/);
+  assert.ok(a.length <= 34, String(a.length));
+
+  // Order does not matter.
+  assert.equal(
+    await essayCacheKey({ direction: 'en-zh', size: 'small', words: [ESSAY_WORDS[1], ESSAY_WORDS[0]] }),
+    a,
+  );
+  // Direction and size each change the key.
+  assert.notEqual(await essayCacheKey({ direction: 'zh-en', size: 'small', words: ESSAY_WORDS }), a);
+  assert.notEqual(await essayCacheKey({ direction: 'en-zh', size: 'big', words: ESSAY_WORDS }), a);
+  // A changed word context changes the key.
+  assert.notEqual(
+    await essayCacheKey({
+      direction: 'en-zh',
+      size: 'small',
+      words: [{ ...ESSAY_WORDS[0], meaning: 'a public garden' }, ESSAY_WORDS[1]],
+    }),
+    a,
+  );
+  // Worst-case inputs (20 max-length words) still fit well inside the DB bound.
+  const worst = await essayCacheKey({
+    direction: 'en-zh',
+    size: 'big',
+    words: Array.from({ length: MAX_SAVED_WORDS }, () => ({
+      word_id: 'w'.repeat(MAX_WORD_ID_CHARS),
+      hanzi: '汉'.repeat(100),
+      pinyin: 'p'.repeat(100),
+      meaning: 'm'.repeat(100),
+    })),
+  });
+  assert.ok(worst.length <= 240 && worst.length <= 34, String(worst.length));
+});
+
+const ESSAY_EN_SMALL =
+  'The weather was beautiful last Saturday, so I went to the biggest park in the city with my best friend. ' +
+  'We saw many colorful flowers and heard small birds singing in the tall green trees. ' +
+  'At noon we sat under a big tree and ate bread and apples together. ' +
+  'In the afternoon we walked home slowly and bought some milk on the way. ' +
+  'We had a wonderful day and hope to visit the same park again next weekend.';
+
+const ESSAY_ZH_SMALL =
+  '今天天气非常好，我和朋友一起去了城市里最大的公园。' +
+  '我们在公园里看到很多漂亮的花，也听到很多小鸟在树上唱歌。' +
+  '中午的时候，我们坐在大树下面吃午饭，还吃了一些苹果。' +
+  '下午我们慢慢走回家，路上买了一些水果和面包。' +
+  '这一天我们玩得非常开心，希望下个周末还可以再来这里。';
+
+test('valid en-zh essay fixture passes; zh-en mirrors the language roles', () => {
+  const result = validateEssayOutput('en-zh', 'small', 3, {
+    source_text: ESSAY_EN_SMALL,
+    reference_translation: ESSAY_ZH_SMALL,
+  });
+  assert.equal(result.valid, true, result.reason);
+  assert.equal(result.item.source_text, ESSAY_EN_SMALL);
+  assert.equal(result.item.reference_translation, ESSAY_ZH_SMALL);
+
+  const mirrored = validateEssayOutput('zh-en', 'small', 3, {
+    source_text: ESSAY_ZH_SMALL,
+    reference_translation: ESSAY_EN_SMALL,
+  });
+  assert.equal(mirrored.valid, true, mirrored.reason);
+
+  // Swapping the roles is rejected in both directions.
+  assert.equal(
+    validateEssayOutput('en-zh', 'small', 3, {
+      source_text: ESSAY_ZH_SMALL,
+      reference_translation: ESSAY_EN_SMALL,
+    }).reason,
+    'english_invalid',
+    'Chinese source under en-zh is not English',
+  );
+});
+
+test('essay output rejects wrong language, band, sentence count and markup', () => {
+  const good = { source_text: ESSAY_EN_SMALL, reference_translation: ESSAY_ZH_SMALL };
+  // Language roles swapped: Chinese in the English slot.
+  const swapped = validateEssayOutput('en-zh', 'small', 3, {
+    source_text: ESSAY_ZH_SMALL,
+    reference_translation: ESSAY_EN_SMALL,
+  });
+  assert.equal(swapped.valid, false);
+  // Too short English (one sentence, few words).
+  assert.equal(
+    validateEssayOutput('en-zh', 'small', 3, { ...good, source_text: 'I went to the park.' }).reason,
+    'english_length_out_of_band',
+  );
+  // Right word band, wrong sentence count: merge two sentences.
+  const fourSentences = ESSAY_EN_SMALL.replace('trees. At noon', 'trees, and at noon');
+  assert.equal(
+    validateEssayOutput('en-zh', 'small', 3, { ...good, source_text: fourSentences }).reason,
+    'sentence_count_mismatch',
+  );
+  // Chinese too short for the small band.
+  assert.equal(
+    validateEssayOutput('en-zh', 'small', 3, { ...good, reference_translation: '今天很好。' }).reason,
+    'chinese_length_out_of_band',
+  );
+  // Markup in either side is rejected.
+  assert.equal(
+    validateEssayOutput('en-zh', 'small', 3, { ...good, source_text: `${ESSAY_EN_SMALL}<b>x</b>` }).reason,
+    'markup_not_allowed',
+  );
+  assert.equal(
+    validateEssayOutput('en-zh', 'small', 3, { ...good, reference_translation: `${ESSAY_ZH_SMALL}<b>x</b>` }).reason,
+    'markup_not_allowed',
+  );
+  // Missing fields and bad size/level/direction reject.
+  assert.equal(validateEssayOutput('en-zh', 'small', 3, { source_text: ESSAY_EN_SMALL }).reason, 'reference_invalid');
+  assert.equal(validateEssayOutput('en-zh', 'huge', 3, good).reason, 'bad_size');
+  assert.equal(validateEssayOutput('xx', 'small', 3, good).reason, 'bad_direction');
+  assert.equal(validateEssayOutput('en-zh', 'small', 9, good).reason, 'bad_hsk_level');
+  assert.equal(validateEssayOutput('en-zh', 'small', 3, null).reason, 'not_object');
+});
+
+test('essay output size bands scale for small/average/big', () => {
+  assert.deepEqual(
+    [essayBand('small').sentences, essayBand('average').sentences, essayBand('big').sentences],
+    [5, 8, 12],
+  );
+  // A ~62-word / ~83-Han essay fits small but is under the average and big bands.
+  const shortEn =
+    'My friend and I went to the park near our home last Saturday morning. ' +
+    'We saw many red flowers and heard birds singing in the tall trees. ' +
+    'At noon we sat under a tree and ate bread with apples. ' +
+    'Later we walked home slowly and bought milk on the way. ' +
+    'We had a great day and want to go again next weekend.';
+  const shortZh =
+    '今天天气很好，我和朋友去了家附近的公园。' +
+    '我们看到很多红色的花，也听到小鸟在树上唱歌。' +
+    '中午我们坐在大树下吃面包和苹果。' +
+    '后来我们慢慢走回家，路上买了牛奶。' +
+    '我们玩得很开心，希望下个周末再去。';
+  const short = { source_text: shortEn, reference_translation: shortZh };
+  assert.equal(validateEssayOutput('en-zh', 'small', 3, short).valid, true);
+  assert.equal(validateEssayOutput('en-zh', 'average', 3, short).reason, 'english_length_out_of_band');
+  assert.equal(validateEssayOutput('en-zh', 'big', 3, short).reason, 'english_length_out_of_band');
+});
+
+test('valid essay grade fixture passes; score and mistakes are normalized', () => {
+  const result = validateEssayGrade({
+    score: 82,
+    mistakes: [
+      { excerpt: '去了公园', correction: '去了那个公园', explanation: 'Add 那个 for "that park".' },
+      { excerpt: '吃苹果', correction: '吃了苹果', explanation: 'Use 了 for a completed action.' },
+    ],
+    feedback: 'Clear and mostly accurate; watch aspect markers.',
+  });
+  assert.equal(result.valid, true, result.reason);
+  assert.equal(result.item.score, 82);
+  assert.equal(result.item.mistakes.length, 2);
+  assert.deepEqual(result.item.mistakes[1], {
+    excerpt: '吃苹果',
+    correction: '吃了苹果',
+    explanation: 'Use 了 for a completed action.',
+  });
+  // An empty mistakes array is allowed (a perfect answer).
+  assert.equal(validateEssayGrade({ score: 100, mistakes: [], feedback: 'Perfect.' }).valid, true);
+});
+
+test('essay grade rejects malformed output all-or-nothing', () => {
+  // Score must be an integer 0..100.
+  for (const score of [-1, 101, 82.5, '82', null, undefined]) {
+    assert.equal(
+      validateEssayGrade({ score, mistakes: [], feedback: 'ok' }).reason,
+      'bad_score',
+      String(score),
+    );
+  }
+  assert.equal(validateEssayGrade({ mistakes: [], feedback: 'ok' }).reason, 'bad_score');
+  // mistakes must be an array within the cap.
+  assert.equal(validateEssayGrade({ score: 80, feedback: 'ok' }).reason, 'mistakes_missing');
+  assert.equal(validateEssayGrade({ score: 80, mistakes: 'x', feedback: 'ok' }).reason, 'mistakes_missing');
+  assert.equal(
+    validateEssayGrade({
+      score: 80,
+      mistakes: Array.from({ length: MAX_ESSAY_MISTAKES + 1 }, () => ({
+        excerpt: 'a', correction: 'b', explanation: 'c',
+      })),
+      feedback: 'ok',
+    }).reason,
+    'too_many_mistakes',
+  );
+  // One malformed mistake rejects the whole grade.
+  const badMistake = { score: 80, mistakes: [{ excerpt: 'a', correction: '<b>b</b>', explanation: 'c' }], feedback: 'ok' };
+  assert.equal(validateEssayGrade(badMistake).reason, 'bad_mistake');
+  assert.equal(
+    validateEssayGrade({ score: 80, mistakes: [{ excerpt: 'a', correction: 'b' }], feedback: 'ok' }).reason,
+    'bad_mistake',
+  );
+  assert.equal(
+    validateEssayGrade({ score: 80, mistakes: [null], feedback: 'ok' }).reason,
+    'bad_mistake',
+  );
+  // Empty / oversized / markup strings reject.
+  assert.equal(validateEssayGrade({ score: 80, mistakes: [], feedback: '   ' }).reason, 'bad_feedback');
+  assert.equal(
+    validateEssayGrade({ score: 80, mistakes: [], feedback: '<i>ok</i>' }).reason,
+    'bad_feedback',
+  );
+  assert.equal(
+    validateEssayGrade({ score: 80, mistakes: [], feedback: 'x'.repeat(1001) }).reason,
+    'bad_feedback',
+  );
+  assert.equal(validateEssayGrade(null).reason, 'not_object');
+});
+
+test('essay tasks are rejected by the sentence/passage output validator', () => {
+  assert.equal(validateAiOutput('essay_generate', 3, { hanzi: 'x' }).reason, 'bad_task');
+  assert.equal(validateAiOutput('essay_grade', 3, { score: 90 }).reason, 'bad_task');
 });
 
 // ---------------------------------------------------------------------------

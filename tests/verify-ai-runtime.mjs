@@ -168,8 +168,13 @@ function installFetch(backend, options = {}) {
       if (next.httpStatus) {
         return new Response(next.body ?? 'UPSTREAM_LEAK', { status: next.httpStatus });
       }
-      const content = typeof next === 'string' ? next : JSON.stringify(next);
-      return Response.json({ choices: [{ message: { content } }] });
+      // A queued {finishReason, content} models a truncated completion; a bare
+      // string or payload object models a normal stop.
+      const payload = next.finishReason ? next.content : next;
+      const content = typeof payload === 'string' ? payload : JSON.stringify(payload);
+      return Response.json({
+        choices: [{ finish_reason: next.finishReason ?? 'stop', message: { content } }],
+      });
     }
 
     if (url.origin === SUPABASE_URL) {
@@ -832,6 +837,306 @@ await test('a failed cache write refunds the reservation (only persisted items c
   assert.equal(backend.cache.size, 0, 'nothing persisted');
   assert.equal(backend.generations.length, 0, 'reservation refunded');
   assert.equal(backend.log.releases.length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// 9. Essays: generate (cached, one charge, derived used_word_ids) and grade
+//    (never cached, one charge per success, refund on failure)
+// ---------------------------------------------------------------------------
+
+const ESSAY_WORDS = [
+  { word_id: 'w-park', hanzi: '公园', pinyin: 'gōng yuán', meaning: 'park' },
+  { word_id: 'w-apple', hanzi: '苹果', pinyin: 'píng guǒ', meaning: 'apple' },
+  { word_id: 'w-rain', hanzi: '下雨', pinyin: 'xià yǔ', meaning: 'to rain' },
+];
+
+const ESSAY_GEN = {
+  source_text:
+    'The weather was beautiful last Saturday, so I went to the biggest park in the city with my best friend. ' +
+    'We saw many colorful flowers and heard small birds singing in the tall green trees. ' +
+    'At noon we sat under a big tree and ate bread and apples together. ' +
+    'In the afternoon we walked home slowly and bought some milk on the way. ' +
+    'We had a wonderful day and hope to visit the same park again next weekend.',
+  reference_translation:
+    '今天天气非常好，我和朋友一起去了城市里最大的公园。' +
+    '我们在公园里看到很多漂亮的花，也听到很多小鸟在树上唱歌。' +
+    '中午的时候，我们坐在大树下面吃午饭，还吃了一些苹果。' +
+    '下午我们慢慢走回家，路上买了一些水果和面包。' +
+    '这一天我们玩得非常开心，希望下个周末还可以再来这里。',
+};
+
+const ESSAY_GRADE = {
+  score: 85,
+  mistakes: [
+    { excerpt: '去了公园', correction: '去了那个公园', explanation: 'Add 那个 for "that park".' },
+  ],
+  feedback: 'Clear and mostly accurate; watch articles and aspect markers.',
+};
+
+const essayGenBody = (overrides = {}) => ({
+  task: 'essay_generate',
+  hsk_level: 3,
+  direction: 'en-zh',
+  size: 'small',
+  words: ESSAY_WORDS,
+  ...overrides,
+});
+
+const essayGradeBody = (overrides = {}) => ({
+  task: 'essay_grade',
+  hsk_level: 3,
+  direction: 'en-zh',
+  size: 'small',
+  words: ESSAY_WORDS,
+  source_text: ESSAY_GEN.source_text,
+  answer: ESSAY_GEN.reference_translation,
+  ...overrides,
+});
+
+await test('essay_generate returns source+reference, one charge, cached on repeat', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [ESSAY_GEN] });
+
+  const first = await call(essayGenBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.cached, false);
+  assert.equal(first.body.item.source_text, ESSAY_GEN.source_text);
+  assert.equal(first.body.item.reference_translation, ESSAY_GEN.reference_translation);
+  assert.equal(backend.providerCallCount, 1);
+  assert.equal(backend.generations.length, 1, 'exactly one quota charge');
+  // The server never trusts or echoes an AI-supplied used_word_ids.
+  assert.deepEqual(first.body.item.used_word_ids, ['w-park', 'w-apple']);
+
+  const second = await call(essayGenBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(second.status, 200);
+  assert.equal(second.body.cached, true);
+  assert.equal(backend.providerCallCount, 1, 'cache hit makes no provider call');
+  assert.equal(backend.generations.length, 1, 'cache hit is free');
+});
+
+await test('essay_generate ignores a provider-supplied used_word_ids claim', async () => {
+  setEnv();
+  const backend = createBackend();
+  // Provider claims a word that is not in the text; the server must derive.
+  installFetch(backend, {
+    providerQueue: [{ ...ESSAY_GEN, used_word_ids: ['w-rain', 'bogus-id'] }],
+  });
+  const res = await call(essayGenBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.item.used_word_ids, ['w-park', 'w-apple']);
+  assert.equal(JSON.stringify(res.body).includes('bogus-id'), false);
+  // Persisted content carries the derived ids, not the claim.
+  const stored = [...backend.cache.values()][0].content;
+  assert.deepEqual(stored.used_word_ids, ['w-park', 'w-apple']);
+});
+
+await test('essay_generate derives used_word_ids from the Chinese side in both directions', async () => {
+  setEnv();
+  const backend = createBackend();
+  // zh-en: Chinese is the source; the reference is English.
+  const zhEn = { source_text: ESSAY_GEN.reference_translation, reference_translation: ESSAY_GEN.source_text };
+  installFetch(backend, { providerQueue: [zhEn] });
+  const res = await call(
+    essayGenBody({ direction: 'zh-en' }),
+    { authorization: `Bearer ${VALID_JWT}` },
+  );
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.item.used_word_ids, ['w-park', 'w-apple']);
+  // Direction is part of the cache key.
+  assert.match([...backend.cache.keys()][0], /^essay_generate\|g:[0-9a-f]{32}\|3$/);
+});
+
+await test('essay cache key is direction+size aware so paths never collide', async () => {
+  setEnv();
+  const backend = createBackend();
+  const zhEn = { source_text: ESSAY_GEN.reference_translation, reference_translation: ESSAY_GEN.source_text };
+  installFetch(backend, { providerQueue: [ESSAY_GEN, zhEn] });
+  const enZh = await call(essayGenBody(), { authorization: `Bearer ${VALID_JWT}` });
+  const zhEnRes = await call(essayGenBody({ direction: 'zh-en' }), {
+    authorization: `Bearer ${VALID_JWT}`,
+  });
+  assert.equal(enZh.body.cached, false);
+  assert.equal(zhEnRes.body.cached, false);
+  assert.equal(backend.cache.size, 2);
+  assert.equal(backend.generations.length, 2);
+});
+
+await test('invalid essay output retries then fails and refunds (no leak)', async () => {
+  setEnv();
+  const backend = createBackend();
+  const bad = { ...ESSAY_GEN, reference_translation: '今天很好。' }; // too short
+  installFetch(backend, { providerQueue: [bad, bad, { ...bad, source_text: 'UPSTREAM_SECRET' }] });
+  const res = await call(essayGenBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 502);
+  assert.deepEqual(res.body, { ok: false, error: 'generation_failed' });
+  assert.equal(backend.providerCallCount, 3, 'two bounded retries');
+  assert.equal(backend.cache.size, 0);
+  assert.equal(backend.generations.length, 0, 'failed essay refunds its charge');
+  assert.equal(JSON.stringify(res.body).includes('UPSTREAM_SECRET'), false);
+});
+
+await test('essay_grade returns a grade, never caches, charges once per success', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [ESSAY_GRADE, ESSAY_GRADE] });
+  const first = await call(essayGradeBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.cached, false);
+  assert.equal(first.body.item.score, 85);
+  assert.equal(first.body.item.mistakes.length, 1);
+  assert.equal(backend.providerCallCount, 1);
+  assert.equal(backend.generations.length, 1);
+  assert.equal(backend.cache.size, 0, 'grading must not write the cache');
+
+  // Same answer again: a NEW provider call and charge, never a cache hit.
+  const second = await call(essayGradeBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(second.body.cached, false);
+  assert.equal(backend.providerCallCount, 2, 'grading is never served from cache');
+  assert.equal(backend.generations.length, 2, 'each successful grade charges');
+  assert.equal(backend.cache.size, 0);
+});
+
+await test('essay_grade failure retries, refunds and never leaks upstream text', async () => {
+  setEnv();
+  const backend = createBackend();
+  const bad = { score: 140, mistakes: [], feedback: 'ok' };
+  installFetch(backend, {
+    providerQueue: [bad, { ...bad, feedback: '<b>UPSTREAM_SECRET</b>' }, { score: 'x', mistakes: [] }],
+  });
+  const res = await call(essayGradeBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 502);
+  assert.deepEqual(res.body, { ok: false, error: 'generation_failed' });
+  assert.equal(backend.providerCallCount, 3);
+  assert.equal(backend.generations.length, 0, 'failed grade refunds its charge');
+  assert.equal(backend.log.releases.length, 1);
+  assert.equal(JSON.stringify(res.body).includes('UPSTREAM_SECRET'), false);
+});
+
+await test('essay requests reject bad direction/answer/markup as bounded 400s', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend);
+  const cases = [
+    essayGenBody({ direction: 'xx' }),
+    essayGenBody({ size: 'huge' }),
+    essayGenBody({ words: [] }),
+    essayGenBody({ words: [ESSAY_WORDS[0]] }),
+    essayGenBody({ count: 3 }),
+    essayGradeBody({ source_text: '' }),
+    essayGradeBody({ answer: '   ' }),
+    essayGradeBody({ source_text: '我去了公园。' }), // wrong language for en-zh
+    essayGradeBody({ answer: 'I went to the park.' }),
+  ];
+  for (const body of cases) {
+    const res = await call(body, { authorization: `Bearer ${VALID_JWT}` });
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.deepEqual(res.body, { ok: false, error: 'bad_request' });
+  }
+  assert.equal(backend.providerCallCount, 0);
+});
+
+await test('essay_grade over the 32KB request bound is rejected before any work', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend);
+  const padded = essayGradeBody({ answer: '我'.repeat(20000) });
+  const res = await call(null, { raw: JSON.stringify(padded) });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error, 'body_too_large');
+  assert.equal(backend.providerCallCount, 0);
+});
+
+// ---------------------------------------------------------------------------
+// 10. Provider budget, truncation logging and tolerant JSON parsing
+// ---------------------------------------------------------------------------
+
+const providerBody = (backend, index = 0) => JSON.parse(backend.log.providerCalls[index].body);
+
+await test('max_tokens comes from the prompt budget, not prompt-text sniffing', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [SENTENCE, PASSAGE_AVERAGE] });
+  await call(wordBody(), { authorization: `Bearer ${VALID_JWT}` });
+  await call(
+    { task: 'passage', hsk_level: 3, topic: '公园', size: 'average' },
+    { authorization: `Bearer ${VALID_JWT}` },
+  );
+  assert.equal(providerBody(backend, 0).max_tokens, 4000, 'sentence is a small budget');
+  assert.equal(providerBody(backend, 1).max_tokens, 6000, 'average passage is a large budget');
+});
+
+await test('finish_reason length is logged as provider:truncated', async () => {
+  setEnv();
+  const backend = createBackend();
+  // Truncated (invalid JSON) then a good answer: two calls, first logs truncation.
+  installFetch(backend, {
+    providerQueue: [
+      { finishReason: 'length', content: '{"hanzi":"我每天吃一个苹' },
+      SENTENCE,
+    ],
+  });
+  const logged = [];
+  const original = console.error;
+  console.error = (line) => logged.push(String(line));
+  let res;
+  try {
+    res = await call(wordBody(), { authorization: `Bearer ${VALID_JWT}` });
+  } finally {
+    console.error = original;
+  }
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(backend.providerCallCount, 2);
+  assert.ok(
+    logged.some((line) => line.includes('provider:truncated')),
+    `expected provider:truncated in ${JSON.stringify(logged)}`,
+  );
+  assert.equal(JSON.stringify(res.body).includes('provider:truncated'), false);
+});
+
+await test('prose-wrapped JSON is recovered by the brace-span fallback', async () => {
+  setEnv();
+  const backend = createBackend();
+  const wrapped = `Here is the JSON you asked for:\n${JSON.stringify(SENTENCE)}\nDone.`;
+  installFetch(backend, { providerQueue: [wrapped] });
+  const res = await call(wordBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.item, SENTENCE);
+  assert.equal(backend.providerCallCount, 1, 'recovered without a retry');
+});
+
+await test('fenced JSON is recovered by the fence strip', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [`\`\`\`json\n${JSON.stringify(SENTENCE)}\n\`\`\``] });
+  const res = await call(wordBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.item, SENTENCE);
+  assert.equal(backend.providerCallCount, 1);
+});
+
+await test('a recovered object still fails strict validation (fallback is not lenient)', async () => {
+  setEnv();
+  const backend = createBackend();
+  // Parses fine via the brace span, but hanzi is not Chinese and cloze is empty.
+  const wrapped = `Sure: ${JSON.stringify(INVALID_TEXT)} thanks`;
+  installFetch(backend, { providerQueue: [wrapped, wrapped, wrapped] });
+  const res = await call(wordBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 502);
+  assert.deepEqual(res.body, { ok: false, error: 'generation_failed' });
+  assert.equal(backend.providerCallCount, 3, 'each retry is validated, never accepted');
+  assert.equal(backend.cache.size, 0);
+});
+
+await test('prose with no JSON object still fails after bounded retries', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: ['No JSON here.', 'Still none.', 'Nope.'] });
+  const res = await call(wordBody(), { authorization: `Bearer ${VALID_JWT}` });
+  assert.equal(res.status, 502);
+  assert.equal(res.body.error, 'generation_failed');
+  assert.equal(backend.providerCallCount, 3);
 });
 
 // ---------------------------------------------------------------------------

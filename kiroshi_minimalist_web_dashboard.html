@@ -428,9 +428,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
               <span>3D FLASHCARDS</span>
             </button>
-            <button type="button" role="tab" data-study-mode="cloze" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase border-r border-ink cursor-pointer flex items-center gap-xs">
+            <button type="button" role="tab" data-study-mode="essay" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase border-r border-ink cursor-pointer flex items-center gap-xs">
               <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
-              <span>SENTENCE CLOZE</span>
+              <span>ESSAY WRITING</span>
             </button>
             <button type="button" role="tab" data-study-mode="audio" aria-selected="false" class="study-tab px-lg py-md font-label text-label-md uppercase border-r border-ink cursor-pointer flex items-center gap-xs">
               <span class="study-dot w-2 h-2 bg-signal hidden" aria-hidden="true"></span>
@@ -509,38 +509,82 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             </div>
           </div>
 
-          <!-- Sentence Cloze -->
-          <div id="study-panel-cloze" class="study-panel hidden flex-col items-center gap-lg py-lg">
-            <div id="cloze-empty" class="hidden w-full max-w-2xl border border-ink p-xl flex flex-col items-center gap-md text-center">
+          <!-- Essay Writing -->
+          <div id="study-panel-essay" class="study-panel hidden flex-col items-center gap-lg py-lg">
+            <div id="essay-empty" class="hidden w-full max-w-2xl border border-ink p-xl flex flex-col items-center gap-md text-center">
               <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
               <span class="font-label text-label-md uppercase">DECK EMPTY — SAVE WORDS FROM THE DICTIONARY</span>
-              <p class="font-body text-body-md opacity-75">Sentence cloze needs at least one saved word to generate a blank.</p>
+              <p class="font-body text-body-md opacity-75">Essay writing builds a task from at least two saved words. Save two words to begin.</p>
               <button type="button" data-nav-target="dictionary" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">OPEN DICTIONARY</button>
             </div>
-            <div id="cloze-inner" class="w-full flex flex-col items-center gap-lg">
-            <div class="w-full max-w-2xl border border-ink bg-paper text-ink p-xl flex flex-col gap-lg">
-              <div class="flex items-center justify-between border-b border-ink pb-sm">
-                <span class="font-label text-label-sm uppercase">SENTENCE CLOZE // FILL THE BLANK</span>
-                <span id="cloze-score" class="font-label text-label-sm uppercase tabular-nums">SCORE: 0</span>
-              </div>
-              <div class="flex flex-col gap-sm">
-                <p id="cloze-sentence" class="hanzi-font text-headline-lg text-ink leading-snug">我每天 [ ___ ] 中文。</p>
-                <p id="cloze-hint" class="font-body text-body-md text-ink opacity-75">Hint: To study; to learn (xué xí)</p>
-              </div>
-              <form id="cloze-form" class="flex flex-col sm:flex-row gap-sm">
-                <input id="cloze-input" type="text" placeholder="Enter Hanzi or Pinyin..." class="flex-1 px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
-                <button type="submit" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">CHECK</button>
-              </form>
-              <div id="cloze-feedback" class="hidden p-md border border-ink font-label text-label-sm uppercase"></div>
-              <p id="cloze-ai-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed">USING SAVED SENTENCE</p>
-              <div class="flex flex-wrap items-center justify-between gap-sm pt-sm border-t border-ink">
-                <button type="button" id="cloze-reveal-btn" class="font-label text-label-sm uppercase underline cursor-pointer">REVEAL ANSWER</button>
-                <div class="flex flex-wrap items-center gap-sm">
-                  <button type="button" id="cloze-ai-btn" class="px-md py-sm border border-ink font-label text-label-sm uppercase hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GENERATE CLOZE</button>
-                  <button type="button" id="cloze-next-btn" class="px-md py-sm bg-ink text-paper font-label text-label-sm uppercase hover:bg-signal transition-colors duration-snap cursor-pointer">NEXT →</button>
+            <div id="essay-inner" class="w-full flex flex-col items-center gap-lg">
+              <div class="w-full max-w-2xl border border-ink bg-paper text-ink">
+                <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
+                  <span class="font-label text-label-sm uppercase">ESSAY WRITING // TRANSLATE THE TASK</span>
+                  <span id="essay-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed">IDLE — SELECT WORDS AND GENERATE</span>
+                </div>
+                <div class="px-md py-md flex flex-col gap-md">
+                  <fieldset class="flex flex-col gap-xs min-w-0">
+                    <legend class="font-label text-label-sm uppercase opacity-70 mb-xs">SAVED WORDS (AT LEAST 2)</legend>
+                    <div id="essay-word-list" class="flex flex-col divide-y divide-ink border border-ink max-h-64 overflow-y-auto"></div>
+                    <p id="essay-word-hint" class="font-label text-label-sm uppercase opacity-70 leading-relaxed">0 SELECTED</p>
+                  </fieldset>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-md">
+                    <label class="flex flex-col gap-xs min-w-0">
+                      <span class="font-label text-label-sm uppercase opacity-70">DIRECTION</span>
+                      <select id="essay-direction-select" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md focus:border-signal focus:ring-0 focus:outline-none">
+                        <option value="en-zh" selected>ENGLISH → CHINESE</option>
+                        <option value="zh-en">CHINESE → ENGLISH</option>
+                      </select>
+                    </label>
+                    <label class="flex flex-col gap-xs min-w-0">
+                      <span class="font-label text-label-sm uppercase opacity-70">SIZE</span>
+                      <select id="essay-size-select" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md focus:border-signal focus:ring-0 focus:outline-none">
+                        <option value="small" selected>SMALL</option>
+                        <option value="average">AVERAGE</option>
+                        <option value="big">BIG</option>
+                      </select>
+                    </label>
+                  </div>
+                  <button type="button" id="essay-generate-btn" disabled class="w-full px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GENERATE ESSAY</button>
                 </div>
               </div>
-            </div>
+              <div id="essay-task" class="hidden w-full max-w-2xl border border-ink bg-paper text-ink flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
+                  <span id="essay-task-label" class="font-label text-label-sm uppercase">SOURCE TEXT</span>
+                  <span id="essay-task-meta" class="font-label text-label-sm uppercase opacity-60 tabular-nums"></span>
+                </div>
+                <div class="px-md py-md flex flex-col gap-md">
+                  <p id="essay-source-text" class="hanzi-font text-body-lg text-ink leading-relaxed whitespace-pre-line break-words"></p>
+                  <div id="essay-selected-words" class="flex flex-wrap gap-xs"></div>
+                  <label class="flex flex-col gap-xs">
+                    <span class="font-label text-label-sm uppercase opacity-70">YOUR TRANSLATION</span>
+                    <textarea id="essay-answer" rows="6" maxlength="1600" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-body text-body-md focus:border-signal focus:ring-0 focus:outline-none" placeholder="Write your translation here..."></textarea>
+                  </label>
+                  <button type="button" id="essay-grade-btn" disabled class="w-full px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">GRADE ESSAY</button>
+                  <p id="essay-grade-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 leading-relaxed"></p>
+                </div>
+              </div>
+              <div id="essay-result" class="hidden w-full max-w-2xl border border-ink bg-paper text-ink flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
+                  <span class="font-label text-label-sm uppercase">GRADE // SESSION ONLY</span>
+                  <span id="essay-score" class="font-label text-label-md uppercase tabular-nums"></span>
+                </div>
+                <div class="px-md py-md flex flex-col gap-md">
+                  <div class="flex flex-col gap-xs">
+                    <span class="font-label text-label-sm uppercase opacity-70">MISTAKES</span>
+                    <ul id="essay-mistakes" class="flex flex-col divide-y divide-ink border border-ink"></ul>
+                  </div>
+                  <div class="flex flex-col gap-xs">
+                    <span class="font-label text-label-sm uppercase opacity-70">FEEDBACK</span>
+                    <p id="essay-feedback" class="font-body text-body-md text-ink whitespace-pre-line break-words"></p>
+                  </div>
+                  <div class="flex flex-col gap-xs border-t border-ink pt-md">
+                    <span class="font-label text-label-sm uppercase opacity-70">REFERENCE TRANSLATION</span>
+                    <p id="essay-reference" class="hanzi-font text-body-lg text-ink leading-relaxed whitespace-pre-line break-words"></p>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1048,8 +1092,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       let activeStudyMode = 'bank';
       let flashcardIndex = 0;
       let flashcardFlipped = false;
-      let clozeIndex = 0;
-      let clozeScore = 0;
       let aqScore = 0;
       let aqCurrentWord = null;
       let activeStoryId = STORIES[0].id;
@@ -1181,6 +1223,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (viewName === 'saved') renderSavedView();
         if (viewName === 'reading') renderReadingView();
         if (viewName === 'videos') renderVideosView();
+        // A lookup left open in AI EXAMPLES would stay in the DOM while its
+        // panel is hidden, so leaving SAVED dismisses it here.
+        if (viewName !== 'saved') closeExamplesDetail();
       }
 
       function renderDashboard() {
@@ -1767,7 +1812,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
         if (activeStudyMode === 'bank') renderSavedBank();
         if (activeStudyMode === 'flashcards') renderFlashcard();
-        if (activeStudyMode === 'cloze') renderCloze();
+        if (activeStudyMode === 'essay') renderEssay();
         if (activeStudyMode === 'audio') renderAudioQuiz();
         if (activeStudyMode === 'examples') renderExamples();
       }
@@ -1868,40 +1913,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           else backFace.setAttribute('aria-hidden', 'true');
           backFace.inert = !flashcardFlipped;
         }
-      }
-
-      function renderCloze() {
-        const words = getSavedWords();
-        if (words.length === 0) {
-          setPanelEmpty('cloze-inner', 'cloze-empty', true);
-          return;
-        }
-        setPanelEmpty('cloze-inner', 'cloze-empty', false);
-        clozeIndex = ((clozeIndex % words.length) + words.length) % words.length;
-        const w = words[clozeIndex];
-        // Never fall back to "<hanzi> [ ___ ]": printing the headword next to
-        // its own blank gives the answer away. Remote CC-CEDICT entries carry
-        // no example sentence, so the prompt degrades to a bare blank and the
-        // hint (meaning + pinyin) carries the identifying detail.
-        // AI cloze is used only when it has been validated for THIS word and
-        // still masks the current saved word's target. The answer check below
-        // always uses the saved word, never the AI item.
-        const aiCloze = aiState.cloze;
-        let promptText = w.cloze || '[ ___ ]';
-        if (aiCloze.status === 'ready' && aiCloze.item && aiCloze.wordId === w.id) {
-          const masked = aiMaskCloze(aiCloze.item.cloze, w.hanzi);
-          if (masked) promptText = masked;
-        }
-        document.getElementById('cloze-sentence').textContent = promptText;
-        document.getElementById('cloze-hint').textContent = `Hint: ${w.meaning} (${w.pinyin})`;
-        document.getElementById('cloze-score').textContent = 'SCORE: ' + clozeScore;
-        document.getElementById('cloze-input').value = '';
-        const fbk = document.getElementById('cloze-feedback');
-        fbk.classList.add('hidden');
-        fbk.classList.remove('border-signal', 'text-signal');
-        fbk.classList.add('border-ink');
-        fbk.textContent = '';
-        renderClozeAi(w);
       }
 
       function renderAudioQuiz() {
@@ -3495,7 +3506,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       };
 
       // ============================================================
-      // PHASE 4 — AI GENERATION (sentence / cloze / passage)
+      // PHASE 4 — AI GENERATION (sentence / passage / essay)
       // End-user calls to the ai-generate Edge Function. Every response is
       // treated as untrusted until it passes the same strict client rules as
       // the server contract. No provider key ever exists in this file.
@@ -3506,7 +3517,18 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       // applies to batches.
       const AI_MAX_REQUEST_BYTES = 32768;
       const AI_MAX_RESPONSE_CHARS = 65536;
-      const AI_TIMEOUT_MS = 20000;
+      // Per-task wall-clock budget, mirroring the Edge Function's timeoutFor()
+      // (index.ts: AI_TIMEOUT_MS / AI_TIMEOUT_LONG_MS). Long-form output needs far
+      // longer than one sentence, and a client budget shorter than the server's
+      // would abort a response the server was still going to deliver — which is
+      // indistinguishable from a real failure by the time it reaches the UI.
+      const AI_TIMEOUT_MS = 25000;
+      const AI_TIMEOUT_LONG_MS = 60000;
+      function aiTimeoutFor(task) {
+        return task === 'passage' || task === 'essay_generate' || task === 'essay_grade'
+          ? AI_TIMEOUT_LONG_MS
+          : AI_TIMEOUT_MS;
+      }
       const AI_MAX_TEXT_CHARS = 800;
       const AI_MAX_CONTEXT_CHARS = 100;
       const AI_MAX_SAVED_WORDS = 20;
@@ -3527,6 +3549,26 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       const AI_SENTENCE_SPLIT_RE = /[。！？!?…\n]+/;
       const AI_CAP_MESSAGE = 'AI DAILY LIMIT REACHED — USING SAVED CONTENT';
       const AI_ERROR_MESSAGE = 'AI UNAVAILABLE — USING SAVED CONTENT';
+      // Essay task bounds. These mirror contract.mjs (MAX_ESSAY_* / ESSAY_WORDS_MIN)
+      // exactly, so the client never rejects an item the server already approved
+      // and never accepts one it would not. The source and the reference are
+      // whole paragraphs, so they get a larger cap than a single sentence, and
+      // every graded field is capped so one hostile string can never fill the
+      // panel or blow the response budget.
+      const AI_ESSAY_SIZES = ['small', 'average', 'big'];
+      const AI_ESSAY_DIRECTIONS = ['en-zh', 'zh-en'];
+      const AI_MAX_ESSAY_SOURCE_CHARS = 1600;
+      const AI_MAX_ESSAY_ANSWER_CHARS = 1600;
+      const AI_MAX_ESSAY_FEEDBACK_CHARS = 1000;
+      const AI_MAX_MISTAKE_EXCERPT_CHARS = 200;
+      const AI_MAX_MISTAKE_CHARS = 300;
+      const AI_MAX_MISTAKES = 20;
+      const AI_MIN_ESSAY_WORDS = 2;
+      const AI_MAX_ESSAY_WORDS = 20;
+      // Same markup rule as the server: an HTML-ish tag is plain-text failure.
+      // Everything is rendered with textContent regardless; this is the boundary
+      // guard so no future sink can inherit markup.
+      const AI_MARKUP_RE = /<\s*\/?\s*[A-Za-z][^>]*>/;
 
       // Per-task UI state. Items live in memory only; nothing is persisted and
       // the static deck/story data is never mutated by generated content.
@@ -3541,7 +3583,17 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           status: 'idle', seq: 0, settled: 0, wordId: null, word: null,
           hskLevel: 0, count: 0, requested: 0, items: [], legacy: false, error: ''
         },
-        cloze: { status: 'idle', seq: 0, settled: 0, wordId: null, hskLevel: 0, item: null, error: '' },
+        // `essay` backs the ESSAY WRITING tab. Two sub-states share one seq:
+        // `gen` owns the generated source text, `grade` owns the graded result.
+        // Everything here is session-only and dropped when the selection, the
+        // tab, the deck or the account changes (see aiEssayInvalidate).
+        essay: {
+          status: 'idle', seq: 0, settled: 0, error: '',
+          wordIds: [], direction: 'en-zh', size: 'small', hskLevel: 0,
+          item: null, requestedIds: [], usedWordIds: [],
+          gradeStatus: 'idle', gradeSeq: 0, gradeSettled: 0, gradeError: '',
+          grade: null, gradedSource: ''
+        },
         passage: {
           status: 'idle', seq: 0, settled: 0, storyId: null, hskLevel: 0, error: '',
           size: 'small', deleted: 0
@@ -3552,6 +3604,12 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       const AI_PASSAGE_SIZES = ['small', 'average', 'big'];
       let examplesWordChoice = AI_EXAMPLES_RANDOM;
       let examplesCountChoice = 3;
+      // Essay UI choices. Multi-select is an ordered set so the request order
+      // is the click order, and the checkbox list keeps that order stable.
+      let essaySelectedIds = [];
+      let essayDirectionChoice = 'en-zh';
+      let essaySizeChoice = 'small';
+      let essayWordOptionKey = '';
       // Session-only generated stories and their read markers. Never written to
       // localStorage and never added to state.readStoryIds.
       const GENERATED_STORIES = [];
@@ -3622,7 +3680,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       // Client-side mirror of contract.validateAiOutput. Returns
       // { ok:true, item } or { ok:false, reason } with a bounded reason code.
       function aiValidateItem(task, hskLevel, parsed, targetHanzi, size) {
-        if (task !== 'sentence' && task !== 'cloze' && task !== 'passage') {
+        if (task !== 'sentence' && task !== 'passage') {
           return { ok: false, reason: 'bad_task' };
         }
         if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > 6) {
@@ -3669,23 +3727,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (!pinyin.ok) return { ok: false, reason: pinyin.reason };
         const meaning = aiValidateEnglish(parsed.meaning);
         if (!meaning.ok) return { ok: false, reason: meaning.reason };
-        const cloze = aiText(parsed.cloze);
-        if (cloze === '') return { ok: false, reason: 'cloze_missing' };
-        if (!aiIsChineseOnly(cloze)) return { ok: false, reason: 'cloze_not_chinese' };
         const target = typeof targetHanzi === 'string' ? targetHanzi.trim() : '';
         if (target !== '') {
-          // The UI masks exactly one occurrence, so the target must appear
-          // exactly once in BOTH fields. Mirrors contract.validateAiOutput.
+          // The UI anchors a sentence on one saved word, so the target must
+          // appear exactly once. Mirrors contract.validateAiOutput.
           if (!hanzi.includes(target)) return { ok: false, reason: 'missing_target' };
           if (aiCountOccurrences(hanzi, target) !== 1) {
             return { ok: false, reason: 'target_repeated' };
           }
-          if (!cloze.includes(target)) return { ok: false, reason: 'cloze_missing_target' };
-          if (aiCountOccurrences(cloze, target) !== 1) {
-            return { ok: false, reason: 'cloze_target_count' };
-          }
         }
-        const item = { hanzi: hanzi, pinyin: pinyin.value, meaning: meaning.value, cloze: cloze };
+        const item = { hanzi: hanzi, pinyin: pinyin.value, meaning: meaning.value };
         if (typeof parsed.en === 'string' && parsed.en.trim() !== '') item.en = parsed.en.trim();
         return { ok: true, item: item };
       }
@@ -3738,7 +3789,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         let timer = null;
-        if (controller) timer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, AI_TIMEOUT_MS);
+        // One budget for the whole round trip: a provider that sends headers
+        // early and then stalls mid-body would otherwise hang forever, so the
+        // timer is cleared only after `res.text()` settles, not after headers.
+        if (controller) timer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, aiTimeoutFor(request.task));
         let res = null;
         try {
           res = await fetch(SUPABASE_URL + AI_FUNCTION_PATH, {
@@ -3748,9 +3802,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             signal: controller ? controller.signal : undefined
           });
         } catch (e) {
-          return { ok: false, error: 'network' };
-        } finally {
           if (timer) clearTimeout(timer);
+          return { ok: false, error: 'network' };
         }
 
         let text = '';
@@ -3758,6 +3811,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           text = await res.text();
         } catch (e) {
           return { ok: false, error: 'network' };
+        } finally {
+          if (timer) clearTimeout(timer);
         }
         if (typeof text !== 'string' || text.length > AI_MAX_RESPONSE_CHARS) {
           return { ok: false, error: 'bad_response' };
@@ -3774,6 +3829,32 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (payload.ok !== true) {
           const code = typeof payload.error === 'string' && payload.error ? payload.error : 'generation_failed';
           return { ok: false, error: code };
+        }
+        if (request.task === 'essay_generate') {
+          const direction = AI_ESSAY_DIRECTIONS.indexOf(request.direction) !== -1 ? request.direction : 'en-zh';
+          const size = AI_ESSAY_SIZES.indexOf(request.size) !== -1 ? request.size : 'small';
+          const verdict = aiValidateEssayItem(direction, size, request.hsk_level, payload.item);
+          if (!verdict.ok) return { ok: false, error: 'bad_item', reason: verdict.reason };
+          const requestedIds = Array.isArray(request.words)
+            ? request.words.map(function (w) { return w && w.word_id; })
+            : [];
+          const used = readUsedWordIds(payload).filter(function (id) {
+            return requestedIds.indexOf(id) !== -1;
+          });
+          return {
+            ok: true,
+            item: verdict.item,
+            usedWordIds: used,
+            requestedIds: requestedIds,
+            cached: payload.cached === true
+          };
+        }
+        // Grading is never cached server-side (it is subjective and charged),
+        // so `cached` is always false here; the item is the grade only.
+        if (request.task === 'essay_grade') {
+          const verdict = aiValidateEssayGrade(payload.item);
+          if (!verdict.ok) return { ok: false, error: 'bad_item', reason: verdict.reason };
+          return { ok: true, item: verdict.item };
         }
         if (request.task === 'passage') {
           const size = AI_PASSAGE_SIZES.indexOf(request.size) !== -1 ? request.size : 'small';
@@ -3841,15 +3922,115 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return AI_EXAMPLE_COUNTS.indexOf(n) !== -1 ? n : 3;
       }
 
-      function aiErrorKind(error) {
-        return error === 'cap_reached' ? 'cap' : 'error';
+      // ---- essay validation mirrors (contract.mjs) ----
+
+      function aiEnglishWordCount(value) {
+        if (typeof value !== 'string') return 0;
+        const match = value.match(/[A-Za-z]+(?:['’][A-Za-z]+)*/g);
+        return match ? match.length : 0;
       }
 
-      function aiStatusMessage(task, verb) {
-        const st = aiState[task];
-        if (st.status === 'cap') return AI_CAP_MESSAGE;
-        if (st.status === 'error') return AI_ERROR_MESSAGE;
-        return 'USING SAVED ' + verb;
+      function aiEnglishSentenceCount(value) {
+        if (typeof value !== 'string') return 0;
+        return value.split(/[.!?…\n]+/).filter(function (part) { return part.trim() !== ''; }).length;
+      }
+
+      function aiHasHan(value) {
+        return typeof value === 'string' && AI_HAN_RE.test(value);
+      }
+
+      function aiIsEnglishText(value) {
+        return typeof value === 'string' && /[A-Za-z]/.test(value) && !aiHasHan(value);
+      }
+
+      // A bounded plain-text field: trimmed, non-empty, inside `max` chars and
+      // free of markup. Returns the trimmed value or null.
+      function aiPlainText(value, max) {
+        const trimmed = aiText(value);
+        if (trimmed === '') return null;
+        if (trimmed.length > max) return null;
+        if (AI_MARKUP_RE.test(trimmed)) return null;
+        return trimmed;
+      }
+
+      function aiEssayPlan(size) {
+        return AI_PASSAGE_PLAN[AI_ESSAY_SIZES.indexOf(size) !== -1 ? size : 'small'] || AI_PASSAGE_PLAN.small;
+      }
+
+      function aiEssayEnglishBand(size) {
+        if (size === 'big') return [100, 230];
+        if (size === 'average') return [70, 150];
+        return [40, 90];
+      }
+
+      // Mirror of contract.validateEssayOutput: both halves must be plain text,
+      // the English side inside its word band and sentence count, the Chinese
+      // side inside its Han band and the same sentence count.
+      function aiValidateEssayItem(direction, size, hskLevel, parsed) {
+        if (AI_ESSAY_DIRECTIONS.indexOf(direction) === -1) return { ok: false, reason: 'bad_direction' };
+        if (AI_ESSAY_SIZES.indexOf(size) === -1) return { ok: false, reason: 'bad_size' };
+        if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > 6) {
+          return { ok: false, reason: 'bad_hsk_level' };
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return { ok: false, reason: 'not_object' };
+        }
+        const sourceText = aiPlainText(parsed.source_text, AI_MAX_ESSAY_SOURCE_CHARS);
+        if (sourceText === null) return { ok: false, reason: 'source_text_invalid' };
+        const reference = aiPlainText(parsed.reference_translation, AI_MAX_ESSAY_SOURCE_CHARS);
+        if (reference === null) return { ok: false, reason: 'reference_invalid' };
+
+        const plan = aiEssayPlan(size);
+        const english = direction === 'en-zh' ? sourceText : reference;
+        const chinese = direction === 'en-zh' ? reference : sourceText;
+        if (!aiIsEnglishText(english)) return { ok: false, reason: 'english_invalid' };
+        const band = aiEssayEnglishBand(size);
+        const words = aiEnglishWordCount(english);
+        if (words < band[0] || words > band[1]) return { ok: false, reason: 'english_length_out_of_band' };
+        if (aiEnglishSentenceCount(english) !== plan.sentences) {
+          return { ok: false, reason: 'sentence_count_mismatch' };
+        }
+        if (!aiIsChineseOnly(chinese)) return { ok: false, reason: 'chinese_invalid' };
+        const han = aiHanCount(chinese);
+        if (han < plan.min || han > plan.max) return { ok: false, reason: 'chinese_length_out_of_band' };
+        if (aiCountSentences(chinese) !== plan.sentences) {
+          return { ok: false, reason: 'sentence_count_mismatch' };
+        }
+        return { ok: true, item: { source_text: sourceText, reference_translation: reference } };
+      }
+
+      // Mirror of contract.validateEssayGrade. All-or-nothing: one malformed
+      // mistake rejects the whole grade instead of showing a partial score.
+      function aiValidateEssayGrade(parsed) {
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return { ok: false, reason: 'not_object' };
+        }
+        if (!Number.isInteger(parsed.score) || parsed.score < 0 || parsed.score > 100) {
+          return { ok: false, reason: 'bad_score' };
+        }
+        if (!Array.isArray(parsed.mistakes)) return { ok: false, reason: 'mistakes_missing' };
+        if (parsed.mistakes.length > AI_MAX_MISTAKES) return { ok: false, reason: 'too_many_mistakes' };
+        const mistakes = [];
+        for (let i = 0; i < parsed.mistakes.length; i++) {
+          const entry = parsed.mistakes[i];
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            return { ok: false, reason: 'bad_mistake' };
+          }
+          const excerpt = aiPlainText(entry.excerpt, AI_MAX_MISTAKE_EXCERPT_CHARS);
+          const correction = aiPlainText(entry.correction, AI_MAX_MISTAKE_EXCERPT_CHARS);
+          const explanation = aiPlainText(entry.explanation, AI_MAX_MISTAKE_CHARS);
+          if (excerpt === null || correction === null || explanation === null) {
+            return { ok: false, reason: 'bad_mistake' };
+          }
+          mistakes.push({ excerpt: excerpt, correction: correction, explanation: explanation });
+        }
+        const feedback = aiPlainText(parsed.feedback, AI_MAX_ESSAY_FEEDBACK_CHARS);
+        if (feedback === null) return { ok: false, reason: 'bad_feedback' };
+        return { ok: true, item: { score: parsed.score, mistakes: mistakes, feedback: feedback } };
+      }
+
+      function aiErrorKind(error) {
+        return error === 'cap_reached' ? 'cap' : 'error';
       }
 
       function aiSetButton(btn, disabled, label) {
@@ -3921,11 +4102,164 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         wrap.classList.add('flex');
       }
 
+      // ---------- sentence word lookup (AI EXAMPLES) ----------
+      // A generated sentence is segmented against the words ALREADY loaded in
+      // this document: DICTIONARY holds the curated bank plus every saved
+      // CC-CEDICT/custom entry the deck materialized. That means a tap resolves
+      // purely locally — no AI call, no RPC, and no definition is ever invented
+      // for a word that is not in there.
+      //
+      // Longest match first, so 学习 wins over its own two characters. Single
+      // characters are candidates too: a saved one-character word must resolve
+      // rather than fall through as unknown.
+
+      // Candidate list for longest-match segmentation. Pure function of
+      // DICTIONARY: the caller builds it ONCE per render pass and passes it
+      // down, so nothing is cached across renders and no definition can go stale.
+      function examplesCandidates() {
+        return DICTIONARY
+          .filter(function (d) { return d && typeof d.hanzi === 'string' && d.hanzi.length > 0; })
+          .slice()
+          // Longest match first, so a multi-character word wins over the single
+          // characters it contains.
+          .sort(function (a, b) { return b.hanzi.length - a.hanzi.length; });
+      }
+
+      function examplesSegment(zh, candidates) {
+        const text = typeof zh === 'string' ? zh : '';
+        const pool = Array.isArray(candidates) ? candidates : examplesCandidates();
+        const tokens = [];
+        let i = 0;
+        while (i < text.length) {
+          let hit = null;
+          for (let k = 0; k < pool.length; k++) {
+            if (text.startsWith(pool[k].hanzi, i)) { hit = pool[k]; break; }
+          }
+          if (hit) {
+            tokens.push({
+              hanzi: hit.hanzi,
+              pinyin: hit.pinyin || '',
+              hsk: hit.hsk || null,
+              meaning: hit.meaning || '',
+              known: true
+            });
+            i += hit.hanzi.length;
+          } else {
+            // Unknown stays a bare, still inspectable character.
+            tokens.push({ hanzi: text[i], pinyin: '', hsk: null, meaning: '', known: false });
+            i += 1;
+          }
+        }
+        return tokens;
+      }
+
+      // The one open sentence detail: { btn, box }. Kept so Escape/outside/any
+      // re-render can close exactly that detail and restore its button state.
+      let examplesDetailOpen = null;
+
+      function closeExamplesDetail() {
+        if (!examplesDetailOpen) return;
+        const open = examplesDetailOpen;
+        examplesDetailOpen = null;
+        if (open.box) {
+          // Clearing (not just hiding) matters: a hidden node still exposes its
+          // text to anything that reads the DOM, so a dismissed lookup leaves no
+          // definition behind in the sentence.
+          open.box.textContent = '';
+          open.box.classList.add('hidden');
+          open.box.classList.remove('flex');
+        }
+        if (open.btn) open.btn.setAttribute('aria-expanded', 'false');
+      }
+
+      function aiExamplesPaintDetail(box, tok) {
+        box.textContent = '';
+        const hanzi = document.createElement('p');
+        hanzi.className = 'hanzi-font text-headline-md text-ink leading-tight break-words';
+        hanzi.textContent = tok.hanzi;
+        box.appendChild(hanzi);
+        if (!tok.known) {
+          // Honest unknown: no pinyin and no meaning are fabricated for it.
+          const none = document.createElement('p');
+          none.className = 'font-label text-label-sm uppercase opacity-70 leading-relaxed';
+          none.textContent = 'TRANSLATION UNAVAILABLE — NOT IN LOCAL DICTIONARY';
+          box.appendChild(none);
+          return;
+        }
+        if (tok.pinyin) {
+          const pinyin = document.createElement('p');
+          pinyin.className = 'font-label text-label-md uppercase text-ink opacity-80 break-words';
+          pinyin.textContent = tok.pinyin;
+          box.appendChild(pinyin);
+        }
+        const meaning = document.createElement('p');
+        meaning.className = 'font-body text-body-md text-ink opacity-80 break-words';
+        meaning.textContent = tok.meaning || 'No definition available.';
+        box.appendChild(meaning);
+      }
+
+      function aiExamplesToggleDetail(btn, box, tok) {
+        const same = !!examplesDetailOpen && examplesDetailOpen.btn === btn;
+        closeExamplesDetail();
+        // A second activation on the same word closes it; any other word opens
+        // in its place, so two lookups can never be open at once.
+        if (same) return;
+        aiExamplesPaintDetail(box, tok);
+        box.classList.remove('hidden');
+        box.classList.add('flex');
+        btn.setAttribute('aria-expanded', 'true');
+        examplesDetailOpen = { btn: btn, box: box };
+      }
+
+      // One sentence as large, individually tappable words. Returns the word row
+      // plus its (closed) detail region so the caller keeps them adjacent.
+      function aiExamplesWordRow(item, idx, candidates) {
+        const wrap = document.createElement('p');
+        // Substantially larger than the 18px title size this sentence used to
+        // render at, and the token is declared in the markup so the size is
+        // auditable from the DOM. Inline flow (not flex) keeps Hanzi wrapping
+        // like running text instead of inserting a gap between every word.
+        wrap.className = 'hanzi-font text-headline-lg text-ink leading-snug break-words';
+        wrap.setAttribute('data-design-text-token', 'headline-lg');
+        wrap.setAttribute('data-examples-hanzi', '');
+        const detailId = 'examples-detail-' + idx;
+        const detail = document.createElement('div');
+        detail.id = detailId;
+        // Cleared until a word is activated; see closeExamplesDetail.
+        detail.className = 'hidden w-full flex-col gap-xs border border-ink px-sm py-sm';
+        examplesSegment(item.hanzi, candidates).forEach(function (tok) {
+          if (!AI_HAN_RE.test(tok.hanzi)) {
+            // Punctuation keeps the sentence unbroken but is not tappable.
+            const punct = document.createElement('span');
+            punct.className = 'text-ink';
+            punct.textContent = tok.hanzi;
+            wrap.appendChild(punct);
+            return;
+          }
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'px-xs py-xs border border-transparent hover:border-signal hover:bg-ink hover:text-paper focus:bg-ink focus:text-paper focus:border-signal focus:outline-none transition-colors duration-snap cursor-pointer';
+          btn.setAttribute('data-examples-word', tok.hanzi);
+          btn.setAttribute('aria-expanded', 'false');
+          btn.setAttribute('aria-controls', detailId);
+          btn.textContent = tok.hanzi;
+          btn.addEventListener('click', function () { aiExamplesToggleDetail(btn, detail, tok); });
+          wrap.appendChild(btn);
+        });
+        return { wrap: wrap, detail: detail };
+      }
+
       function aiExamplesRenderResults(st) {
         const root = document.getElementById('examples-results');
         if (!root) return;
+        // The previous sentence's open detail belongs to the batch being
+        // replaced, so it is dropped before the old nodes go away.
+        closeExamplesDetail();
         root.textContent = '';
         if (st.status !== 'ready') return;
+        // Built once for the whole batch: the candidate list is a pure function
+        // of DICTIONARY, so it must not be rebuilt per sentence (or per word).
+        const candidates = examplesCandidates();
         st.items.forEach(function (item, idx) {
           const card = document.createElement('article');
           card.className = 'border border-ink bg-paper text-ink p-md flex flex-col gap-xs';
@@ -3939,14 +4273,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           tag.textContent = hskTag(st.hskLevel);
           head.appendChild(num);
           head.appendChild(tag);
-          const hanzi = document.createElement('p');
-          hanzi.className = 'hanzi-font text-title-md text-ink leading-snug';
-          hanzi.textContent = item.hanzi;
+          const hanzi = aiExamplesWordRow(item, idx, candidates);
           const pinyin = document.createElement('p');
           pinyin.className = 'font-label text-label-md uppercase text-ink opacity-80';
           pinyin.textContent = item.pinyin;
           card.appendChild(head);
-          card.appendChild(hanzi);
+          card.appendChild(hanzi.wrap);
+          card.appendChild(hanzi.detail);
           card.appendChild(pinyin);
           if (item.en) {
             const en = document.createElement('p');
@@ -4020,6 +4353,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       function aiExamplesInvalidate() {
         const st = aiState.examples;
+        // Every selection/tab/account change funnels through here, so an open
+        // word lookup is dismissed here too: its definition belongs to the batch
+        // that is being dropped.
+        closeExamplesDetail();
         st.seq += 1;
         st.status = 'idle';
         st.items = [];
@@ -4078,84 +4415,471 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         renderExamples();
       }
 
-      // ---- cloze task (cloze panel) ----
+      // ---- essay task (ESSAY WRITING panel) ----
 
-      function aiClozeWord() {
-        const words = getSavedWords();
-        if (!words.length) return null;
-        const idx = ((clozeIndex % words.length) + words.length) % words.length;
-        return words[idx];
+      // Only words that are still saved can be selected. A remembered id that
+      // left the deck is dropped rather than sent to be rejected wholesale.
+      function aiEssayWords() {
+        return getSavedWords();
       }
 
-      function aiMaskCloze(text, target) {
-        if (!text || !target) return null;
-        const idx = text.indexOf(target);
-        if (idx === -1) return null;
-        return text.slice(0, idx) + '[ ___ ]' + text.slice(idx + target.length);
+      function aiEssaySelectedWords() {
+        const words = aiEssayWords();
+        return essaySelectedIds
+          .map(function (id) { return words.find(function (w) { return w.id === id; }) || null; })
+          .filter(Boolean);
       }
 
-      function renderClozeAi(w) {
-        const st = aiState.cloze;
-        const statusEl = document.getElementById('cloze-ai-status');
-        const btn = document.getElementById('cloze-ai-btn');
-        if (!statusEl) return;
-        if (!w) {
-          statusEl.textContent = 'USING SAVED SENTENCE';
-          aiSetButton(btn, false, 'GENERATE CLOZE');
-          return;
-        }
-        if (st.wordId !== w.id) {
-          st.seq += 1;
-          st.status = 'idle';
-          st.item = null;
-          st.error = '';
-          st.wordId = w.id;
-        }
-        if (st.status === 'ready' && st.item && st.wordId === w.id) {
-          statusEl.textContent = 'AI CLOZE // ' + hskTag(st.hskLevel);
-          aiSetButton(btn, false, 'GENERATE CLOZE');
-          return;
-        }
-        if (st.status === 'loading' && st.wordId === w.id) {
-          statusEl.textContent = 'GENERATING CLOZE…';
-          aiSetButton(btn, true, 'LOADING…');
-          return;
-        }
-        statusEl.textContent = aiStatusMessage('cloze', 'SENTENCE');
-        aiSetButton(btn, false, 'GENERATE CLOZE');
+      function aiEssayDirection() {
+        return AI_ESSAY_DIRECTIONS.indexOf(essayDirectionChoice) !== -1 ? essayDirectionChoice : 'en-zh';
       }
 
-      async function aiGenerateCloze() {
-        const w = aiClozeWord();
-        if (!w) return;
-        const hsk = clampHsk(w.hsk || state.hskLevel);
-        const st = aiState.cloze;
-        const seq = ++st.seq;
-        st.status = 'loading';
-        st.wordId = w.id;
-        st.hskLevel = hsk;
-        st.item = null;
+      function aiEssaySize() {
+        return AI_ESSAY_SIZES.indexOf(essaySizeChoice) !== -1 ? essaySizeChoice : 'small';
+      }
+
+      // HSK level of the task: the hardest selected word, floored at the user's
+      // stored level so an essay never drops below what they are studying.
+      function aiEssayHsk(words) {
+        let level = clampHsk(state.hskLevel);
+        words.forEach(function (w) {
+          const n = clampHsk(w.hsk);
+          if (n > level) level = n;
+        });
+        return level;
+      }
+
+      // Bounded word context, identical shape to the passage context. An entry
+      // that cannot fit the server's per-field bound is dropped here rather
+      // than making the whole request invalid.
+      function aiEssayWordContext(words) {
+        const out = [];
+        words.forEach(function (w) {
+          const hanzi = typeof w.hanzi === 'string' ? w.hanzi.trim() : '';
+          if (hanzi === '') return;
+          const pinyin = typeof w.pinyin === 'string' ? w.pinyin.trim() : '';
+          const meaning = typeof w.meaning === 'string' ? w.meaning.trim() : '';
+          if (hanzi.length > AI_MAX_CONTEXT_CHARS || pinyin.length > AI_MAX_CONTEXT_CHARS) return;
+          out.push({
+            word_id: String(w.id).slice(0, 200),
+            hanzi: hanzi,
+            pinyin: pinyin,
+            meaning: meaning.slice(0, AI_MAX_CONTEXT_CHARS)
+          });
+        });
+        return out.slice(0, AI_MAX_ESSAY_WORDS);
+      }
+
+      function aiEssayStatusText(st, words) {
+        if (st.status === 'cap') return 'AI DAILY LIMIT REACHED — TRY AGAIN LATER';
+        if (st.status === 'error') return 'AI UNAVAILABLE — NO ESSAY GENERATED';
+        if (st.status === 'loading') return 'GENERATING ESSAY…';
+        if (st.status === 'ready') {
+          const used = Array.isArray(st.usedWordIds) && st.usedWordIds.length
+            ? st.usedWordIds.length
+            : (Array.isArray(st.requestedIds) ? st.requestedIds.length : 0);
+          return 'ESSAY READY // ' + hskTag(st.hskLevel) + ' // ' +
+            (st.direction === 'zh-en' ? 'ZH → EN' : 'EN → ZH') + ' // ' + st.size.toUpperCase() +
+            ' // ' + used + ' WORD' + (used === 1 ? '' : 'S');
+        }
+        const count = words.length;
+        if (count < AI_MIN_ESSAY_WORDS) {
+          return count === 0
+            ? 'NO SAVED WORDS — SAVE TWO TO BEGIN'
+            : 'SELECT AT LEAST ' + AI_MIN_ESSAY_WORDS + ' WORDS (' + count + ' IN DECK)';
+        }
+        return count + ' IN DECK — SELECT AT LEAST ' + AI_MIN_ESSAY_WORDS + ' AND GENERATE';
+      }
+
+      // Rebuilds the checkbox list only when the deck's identity changes, so a
+      // re-render cannot silently reset what the user has ticked.
+      function renderEssayWordList(words) {
+        const list = document.getElementById('essay-word-list');
+        if (!list) return;
+        const key = words.map(function (w) { return w.id; }).join(',');
+        // Also compare the rendered count: an empty deck and a never-rendered
+        // list share the '' key, so a stale list would otherwise survive.
+        if (key === essayWordOptionKey && list.children.length === words.length) return;
+        essayWordOptionKey = key;
+        list.textContent = '';
+        if (words.length === 0) return;
+        words.forEach(function (w) {
+          const row = document.createElement('label');
+          // Rows are separated by the list's own `divide-y` rule, so a row
+          // carries no border of its own and nothing doubles up on the frame.
+          row.className = 'flex items-start gap-sm px-sm py-sm cursor-pointer hover:bg-ink hover:text-paper transition-colors duration-snap';
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.className = 'mt-xs accent-signal cursor-pointer shrink-0';
+          box.value = w.id;
+          box.setAttribute('data-essay-word', w.id);
+          const text = document.createElement('span');
+          text.className = 'flex flex-col min-w-0';
+          const hanzi = document.createElement('span');
+          hanzi.className = 'hanzi-font text-title-md leading-tight';
+          hanzi.textContent = w.hanzi;
+          const meta = document.createElement('span');
+          meta.className = 'font-label text-label-sm uppercase opacity-70 leading-relaxed break-words';
+          meta.textContent = (w.pinyin || '') + ' — ' + (w.meaning || '');
+          text.appendChild(hanzi);
+          text.appendChild(meta);
+          row.appendChild(box);
+          row.appendChild(text);
+          list.appendChild(row);
+        });
+      }
+
+      function renderEssaySelectedWords(words) {
+        const wrap = document.getElementById('essay-selected-words');
+        if (!wrap) return;
+        wrap.textContent = '';
+        words.forEach(function (w) {
+          const chip = document.createElement('span');
+          chip.className = 'inline-flex items-baseline gap-xs px-sm py-xs border border-ink font-label text-label-sm uppercase';
+          const hanzi = document.createElement('span');
+          hanzi.className = 'hanzi-font text-title-md';
+          hanzi.textContent = w.hanzi;
+          const pinyin = document.createElement('span');
+          pinyin.className = 'opacity-70';
+          pinyin.textContent = w.pinyin || '';
+          chip.appendChild(hanzi);
+          chip.appendChild(pinyin);
+          wrap.appendChild(chip);
+        });
+      }
+
+      // The task card shows ONLY source_text before grading. reference_translation
+      // lives in aiState.essay.item but is never read until a grade is applied.
+      function renderEssayTask(st, words) {
+        const wrap = document.getElementById('essay-task');
+        if (!wrap) return;
+        const ready = st.status === 'ready' && !!st.item;
+        if (!ready) {
+          // Clear the source line too so a stale task never lingers hidden.
+          const source = document.getElementById('essay-source-text');
+          if (source) source.textContent = '';
+          const chips = document.getElementById('essay-selected-words');
+          if (chips) chips.textContent = '';
+          wrap.classList.add('hidden');
+          wrap.classList.remove('flex');
+          return;
+        }
+        wrap.classList.remove('hidden');
+        wrap.classList.add('flex');
+        const label = document.getElementById('essay-task-label');
+        const meta = document.getElementById('essay-task-meta');
+        const source = document.getElementById('essay-source-text');
+        if (label) {
+          label.textContent = st.direction === 'zh-en' ? 'SOURCE TEXT // CHINESE' : 'SOURCE TEXT // ENGLISH';
+        }
+        if (meta) {
+          meta.textContent = 'TRANSLATE INTO ' + (st.direction === 'zh-en' ? 'ENGLISH' : 'CHINESE');
+        }
+        if (source) source.textContent = st.item.source_text || '';
+        renderEssaySelectedWords(words);
+      }
+
+      function renderEssayResult(st) {
+        const wrap = document.getElementById('essay-result');
+        if (!wrap) return;
+        const graded = st.gradeStatus === 'ready' && !!st.grade;
+        if (!graded) {
+          // Clear the graded nodes, not just hide the panel. A hidden node keeps
+          // its text in the DOM, so leaving the previous reference translation
+          // in place would leak the answer to any pregrade read of the page.
+          const scoreEl = document.getElementById('essay-score');
+          if (scoreEl) scoreEl.textContent = '';
+          const mistakesEl = document.getElementById('essay-mistakes');
+          if (mistakesEl) mistakesEl.textContent = '';
+          const feedbackEl = document.getElementById('essay-feedback');
+          if (feedbackEl) feedbackEl.textContent = '';
+          const refEl = document.getElementById('essay-reference');
+          if (refEl) refEl.textContent = '';
+          wrap.classList.add('hidden');
+          wrap.classList.remove('flex');
+          return;
+        }
+        wrap.classList.remove('hidden');
+        wrap.classList.add('flex');
+        const scoreEl = document.getElementById('essay-score');
+        if (scoreEl) scoreEl.textContent = 'SCORE: ' + st.grade.score + ' / 100';
+        const list = document.getElementById('essay-mistakes');
+        if (list) {
+          list.textContent = '';
+          const mistakes = Array.isArray(st.grade.mistakes) ? st.grade.mistakes : [];
+          if (mistakes.length === 0) {
+            const none = document.createElement('li');
+            none.className = 'px-md py-sm font-label text-label-sm uppercase opacity-70';
+            none.textContent = 'NO SPECIFIC MISTAKES REPORTED';
+            list.appendChild(none);
+          }
+          mistakes.forEach(function (m) {
+            const row = document.createElement('li');
+            row.className = 'px-md py-sm flex flex-col gap-xs min-w-0';
+            const excerpt = document.createElement('span');
+            excerpt.className = 'font-label text-label-sm uppercase break-words';
+            excerpt.textContent = 'MISTAKE // ' + m.excerpt;
+            const correction = document.createElement('span');
+            correction.className = 'font-label text-label-sm uppercase text-signal break-words';
+            correction.textContent = 'CORRECTION // ' + m.correction;
+            const explanation = document.createElement('span');
+            explanation.className = 'font-body text-body-md opacity-80 break-words';
+            explanation.textContent = m.explanation;
+            row.appendChild(excerpt);
+            row.appendChild(correction);
+            row.appendChild(explanation);
+            list.appendChild(row);
+          });
+        }
+        const feedbackEl = document.getElementById('essay-feedback');
+        if (feedbackEl) feedbackEl.textContent = st.grade.feedback || '';
+        // Revealed only after a grade has been applied, and only for the exact
+        // source that was graded. A grade can never outlive its task here, but
+        // the guard is unconditional so a future caller cannot reveal it early.
+        const currentSource = st.item ? st.item.source_text : '';
+        const refEl = document.getElementById('essay-reference');
+        if (refEl) {
+          refEl.textContent = (st.gradedSource !== '' && st.gradedSource === currentSource)
+            ? (st.item.reference_translation || '')
+            : '';
+        }
+      }
+
+      function renderEssay() {
+        const words = aiEssayWords();
+        const st = aiState.essay;
+        // The deck can change while a task is on screen. A generated essay is
+        // only meaningful for the words it was built from, so the task is
+        // dropped if any of those words left the deck, or if the deck itself
+        // no longer holds the two-word minimum. Hiding is not enough: the item
+        // holds an unpainted reference translation, which must not survive
+        // against a deck it no longer describes.
+        const lostWords = Array.isArray(st.requestedIds) &&
+          st.requestedIds.some(function (id) { return !words.some(function (w) { return w.id === id; }); });
+        if (lostWords || (words.length < AI_MIN_ESSAY_WORDS && (st.status !== 'idle' || st.gradeStatus !== 'idle'))) {
+          aiEssayInvalidate();
+        }
+        const deduped = [];
+        essaySelectedIds.forEach(function (id) {
+          if (words.some(function (w) { return w.id === id; }) && deduped.indexOf(id) === -1) deduped.push(id);
+        });
+        if (deduped.length !== essaySelectedIds.length) essaySelectedIds = deduped;
+        const selected = aiEssaySelectedWords();
+        setPanelEmpty('essay-inner', 'essay-empty', words.length === 0);
+        renderEssayWordList(words);
+
+        // Reflect the live selection into the checkboxes without rebuilding.
+        const boxes = document.querySelectorAll('#essay-word-list input[type="checkbox"]');
+        Array.prototype.forEach.call(boxes, function (box) {
+          box.checked = essaySelectedIds.indexOf(box.value) !== -1;
+        });
+
+        const hint = document.getElementById('essay-word-hint');
+        if (hint) {
+          // The checkbox handler refuses a selection above AI_MAX_ESSAY_WORDS, so
+          // this can never exceed the cap; report the plain count.
+          hint.textContent = essaySelectedIds.length + ' SELECTED';
+        }
+        const dirSel = document.getElementById('essay-direction-select');
+        if (dirSel) dirSel.value = aiEssayDirection();
+        const sizeSel = document.getElementById('essay-size-select');
+        if (sizeSel) sizeSel.value = aiEssaySize();
+
+        const statusEl = document.getElementById('essay-status');
+        if (statusEl) statusEl.textContent = aiEssayStatusText(st, words);
+
+        const genBtn = document.getElementById('essay-generate-btn');
+        if (genBtn) {
+          const canGenerate = words.length >= AI_MIN_ESSAY_WORDS &&
+            essaySelectedIds.length >= AI_MIN_ESSAY_WORDS &&
+            essaySelectedIds.length <= AI_MAX_ESSAY_WORDS &&
+            st.status !== 'loading';
+          genBtn.disabled = !canGenerate;
+          genBtn.textContent = st.status === 'loading' ? 'GENERATING…' : 'GENERATE ESSAY';
+        }
+
+        renderEssayTask(st, selected);
+        renderEssayResult(st);
+
+        const answerEl = document.getElementById('essay-answer');
+        const gradeBtn = document.getElementById('essay-grade-btn');
+        if (gradeBtn) {
+          const answer = answerEl ? answerEl.value.trim() : '';
+          const canGrade = st.status === 'ready' && !!st.item && answer !== '' &&
+            st.gradeStatus !== 'loading';
+          gradeBtn.disabled = !canGrade;
+          gradeBtn.textContent = st.gradeStatus === 'loading' ? 'GRADING…' : 'GRADE ESSAY';
+        }
+        const gradeStatusEl = document.getElementById('essay-grade-status');
+        if (gradeStatusEl) {
+          if (st.gradeStatus === 'loading') gradeStatusEl.textContent = 'GRADING ESSAY…';
+          else if (st.gradeStatus === 'cap') gradeStatusEl.textContent = 'AI DAILY LIMIT REACHED — ESSAY NOT GRADED';
+          else if (st.gradeStatus === 'error') gradeStatusEl.textContent = 'AI UNAVAILABLE — ESSAY NOT GRADED, YOUR TEXT IS KEPT';
+          else if (st.gradeStatus === 'ready') gradeStatusEl.textContent = 'GRADED // SESSION ONLY';
+          else gradeStatusEl.textContent = '';
+        }
+      }
+
+      // Drops every generated/graded artifact and abandons in-flight replies.
+      // Called on: selection change, direction/size change, leaving the tab,
+      // regenerate and any deck/account swap.
+      function aiEssayInvalidate() {
+        const st = aiState.essay;
+        st.seq += 1;
+        st.gradeSeq += 1;
+        st.status = 'idle';
         st.error = '';
-        renderCloze();
+        st.item = null;
+        st.wordIds = [];
+        st.requestedIds = [];
+        st.usedWordIds = [];
+        st.gradeStatus = 'idle';
+        st.gradeError = '';
+        st.grade = null;
+        st.gradedSource = '';
+        // No task exists any more, so the reported config describes the panel,
+        // not a discarded request. Otherwise the debug state would keep
+        // claiming a direction/size that was just changed under it.
+        st.direction = aiEssayDirection();
+        st.size = aiEssaySize();
+        st.hskLevel = 0;
+        const answerEl = document.getElementById('essay-answer');
+        if (answerEl) answerEl.value = '';
+      }
+
+      // Drops only the graded artifact, keeping the task and the answer. Used
+      // when the answer text changes under a pending/applied grade: the score,
+      // mistakes and reference describe the PREVIOUS text, so they cannot stay.
+      // A full render (not just the result card) also restores the GRADE button
+      // label from "GRADING…" if a request was still in flight.
+      function aiEssayGradeInvalidate() {
+        const st = aiState.essay;
+        st.gradeSeq += 1;
+        st.gradeStatus = 'idle';
+        st.gradeError = '';
+        st.grade = null;
+        st.gradedSource = '';
+        renderEssay();
+      }
+
+      async function aiGenerateEssay() {
+        const words = aiEssaySelectedWords();
+        if (words.length < AI_MIN_ESSAY_WORDS) return;
+        const context = aiEssayWordContext(words);
+        // A saved word whose own fields cannot fit the server's per-field bound
+        // is dropped from the context. If that leaves the request short, say so
+        // instead of silently doing nothing on an enabled button. This runs as a
+        // fresh, settled attempt so a caller awaiting `settled` sees it.
+        if (context.length !== words.length) {
+          aiEssayInvalidate();
+          const st0 = aiState.essay;
+          st0.status = 'error';
+          st0.error = 'word_context_invalid';
+          st0.settled += 1;
+          renderEssay();
+          return;
+        }
+        const direction = aiEssayDirection();
+        const size = aiEssaySize();
+        const hsk = aiEssayHsk(words);
+        const st = aiState.essay;
+        // A regenerate is a fresh task: nothing from the previous one survives.
+        st.seq += 1;
+        st.gradeSeq += 1;
+        const seq = st.seq;
+        st.status = 'loading';
+        st.error = '';
+        st.item = null;
+        st.direction = direction;
+        st.size = size;
+        st.hskLevel = hsk;
+        st.wordIds = essaySelectedIds.slice();
+        st.requestedIds = context.map(function (w) { return w.word_id; });
+        st.usedWordIds = [];
+        st.gradeStatus = 'idle';
+        st.gradeError = '';
+        st.grade = null;
+        st.gradedSource = '';
+        const answerEl = document.getElementById('essay-answer');
+        if (answerEl) answerEl.value = '';
+        renderEssay();
 
         const res = await aiGenerate({
-          task: 'cloze',
+          task: 'essay_generate',
           hsk_level: hsk,
-          word_id: w.id,
-          hanzi: w.hanzi,
-          pinyin: w.pinyin || '',
-          meaning: w.meaning || ''
+          direction: direction,
+          size: size,
+          words: context
         });
+        // Any selection/direction/size/tab/session change bumped seq.
         if (seq !== st.seq) return;
         if (res.ok) {
           st.status = 'ready';
           st.item = res.item;
+          // `usedWordIds` is server metadata derived from the text. Keep the
+          // requested set as the request record, and intersect with it so a
+          // provider claim can never introduce an id that was not sent.
+          if (Array.isArray(res.usedWordIds) && res.usedWordIds.length) {
+            st.usedWordIds = res.usedWordIds.slice();
+          } else {
+            st.usedWordIds = [];
+          }
         } else {
           st.status = aiErrorKind(res.error);
           st.error = res.error;
         }
         st.settled += 1;
-        renderCloze();
+        renderEssay();
+      }
+
+      async function aiGradeEssay() {
+        const st = aiState.essay;
+        if (st.status !== 'ready' || !st.item) return;
+        const answerEl = document.getElementById('essay-answer');
+        const answer = answerEl ? answerEl.value.trim() : '';
+        if (answer === '') return;
+        // The textarea caps typing at the server's own answer bound; this is the
+        // hard guard in case the value was set programmatically.
+        if (answer.length > AI_MAX_ESSAY_ANSWER_CHARS) return;
+        const words = aiEssaySelectedWords();
+        const context = aiEssayWordContext(words);
+        // A selection that can no longer form a valid word context is not
+        // gradeable. renderEssay disables GRADE in exactly this case, so this is
+        // a defensive guard (e.g. the deck changed between render and click).
+        if (context.length < AI_MIN_ESSAY_WORDS) return;
+        const sourceText = st.item.source_text || '';
+        const direction = st.direction;
+        const size = st.size;
+        const hsk = st.hskLevel;
+        st.gradeSeq += 1;
+        const seq = st.gradeSeq;
+        st.gradeStatus = 'loading';
+        st.gradeError = '';
+        st.grade = null;
+        st.gradedSource = '';
+        renderEssay();
+
+        const res = await aiGenerate({
+          task: 'essay_grade',
+          hsk_level: hsk,
+          direction: direction,
+          size: size,
+          words: context,
+          source_text: sourceText,
+          answer: answer
+        });
+        // A regenerate/selection/tab/session change abandoned this grade.
+        if (seq !== st.gradeSeq) return;
+        if (res.ok) {
+          st.gradeStatus = 'ready';
+          st.grade = res.item;
+          st.gradedSource = sourceText;
+        } else {
+          st.gradeStatus = aiErrorKind(res.error);
+          st.gradeError = res.error;
+        }
+        st.gradeSettled += 1;
+        renderEssay();
       }
 
       // ---- passage task (reading panel) ----
@@ -4518,11 +5242,25 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               requested: aiState.examples.requested,
               settled: aiState.examples.settled
             },
-            cloze: {
-              status: aiState.cloze.status,
-              wordId: aiState.cloze.wordId,
-              hasItem: !!aiState.cloze.item,
-              settled: aiState.cloze.settled
+            essay: {
+              status: aiState.essay.status,
+              wordIds: aiState.essay.wordIds.slice(),
+              direction: aiState.essay.direction,
+              size: aiState.essay.size,
+              hskLevel: aiState.essay.hskLevel,
+              hasItem: !!aiState.essay.item,
+              usedWordIds: Array.isArray(aiState.essay.usedWordIds) ? aiState.essay.usedWordIds.slice() : [],
+              settled: aiState.essay.settled,
+              gradeStatus: aiState.essay.gradeStatus,
+              gradeHasItem: !!aiState.essay.grade,
+              gradeSettled: aiState.essay.gradeSettled
+            },
+            // Separate key so a caller can await one applied GRADE the same way
+            // it awaits a generation (`settled` + `status`).
+            essay_grade: {
+              status: aiState.essay.gradeStatus,
+              settled: aiState.essay.gradeSettled,
+              hasItem: !!aiState.essay.grade
             },
             passage: {
               status: aiState.passage.status,
@@ -4538,10 +5276,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         },
         generate: function (task) {
           if (task === 'examples' || task === 'sentence') return aiGenerateExamples();
-          if (task === 'cloze') return aiGenerateCloze();
+          if (task === 'essay') return aiGenerateEssay();
+          if (task === 'essay_grade') return aiGradeEssay();
           if (task === 'passage') return aiGeneratePassage();
           return Promise.resolve();
-        }
+        },
+        // The per-task abort budget actually used for the fetch, so a test can
+        // assert the client mirror of index.ts:timeoutFor() instead of trusting
+        // a comment. Long-form tasks must not be cut off before the server is.
+        timeoutMs: function (task) { return aiTimeoutFor(task); }
       };
 
       // Event Delegation
@@ -4601,6 +5344,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         // Leaving the AI EXAMPLES tab abandons any in-flight batch so a late
         // reply cannot paint into a panel the user has navigated away from.
         if (next !== 'examples' && aiState.examples.status === 'loading') aiExamplesInvalidate();
+        // Leaving ESSAY WRITING abandons any in-flight generate/grade and drops
+        // the session-only task; re-entering starts from a clean panel.
+        if (next !== 'essay') aiEssayInvalidate();
         activeStudyMode = next;
         renderSavedView();
       }));
@@ -4654,32 +5400,64 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       document.getElementById('fc-btn-again').addEventListener('click', () => { const w = getSavedWords()[flashcardIndex]; if (w) state.masteredIds = state.masteredIds.filter(id => id !== w.id); flashcardFlipped = false; flashcardIndex++; saveState(); renderFlashcard(); });
       document.getElementById('fc-btn-master').addEventListener('click', () => { const w = getSavedWords()[flashcardIndex]; if (w && !state.masteredIds.includes(w.id)) state.masteredIds.push(w.id); flashcardFlipped = false; flashcardIndex++; touchStreak(); saveState(); renderFlashcard(); });
 
-      document.getElementById('cloze-form').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const w = getSavedWords()[clozeIndex];
-        if (!w) return;
-        const rawVal = document.getElementById('cloze-input').value.trim();
-        if (!rawVal) return;
-        const val = rawVal.toLowerCase();
-        const fb = document.getElementById('cloze-feedback');
-        fb.classList.remove('hidden');
-        if (val === w.hanzi.toLowerCase() || normalizePinyin(rawVal) === normalizePinyin(w.pinyin)) {
-          clozeScore++;
-          fb.textContent = `CORRECT // ${w.hanzi} (${w.pinyin})`;
-          fb.classList.remove('border-ink');
-          fb.classList.add('border-signal', 'text-signal');
-          document.getElementById('cloze-score').textContent = 'SCORE: ' + clozeScore;
-          touchStreak();
-        } else {
-          fb.textContent = 'TRY AGAIN OR REVEAL ANSWER';
-          fb.classList.remove('border-signal', 'text-signal');
-          fb.classList.add('border-ink');
+      // Essay: the checkbox list is delegated so a rebuild never leaks listeners.
+      const essayWordList = document.getElementById('essay-word-list');
+      if (essayWordList) essayWordList.addEventListener('change', (e) => {
+        const box = e.target && e.target.closest ? e.target.closest('input[type="checkbox"]') : null;
+        if (!box) return;
+        const id = box.value;
+        const idx = essaySelectedIds.indexOf(id);
+        if (box.checked && idx === -1) {
+          if (essaySelectedIds.length >= AI_MAX_ESSAY_WORDS) {
+            box.checked = false;
+            renderEssay();
+            return;
+          }
+          essaySelectedIds.push(id);
+        } else if (!box.checked && idx !== -1) {
+          essaySelectedIds.splice(idx, 1);
         }
+        // A selection change owns the panel: the previous task (and its
+        // unpainted reference translation) no longer matches this deck slice.
+        aiEssayInvalidate();
+        renderEssay();
       });
-      document.getElementById('cloze-reveal-btn').addEventListener('click', () => { const w = aiClozeWord(); if (!w) return; const fb = document.getElementById('cloze-feedback'); fb.classList.remove('hidden'); fb.textContent = `ANSWER: ${w.hanzi} (${w.pinyin})`; fb.classList.remove('border-signal', 'text-signal'); fb.classList.add('border-ink'); });
-      document.getElementById('cloze-next-btn').addEventListener('click', () => { clozeIndex++; renderCloze(); });
-      const clozeAiBtn = document.getElementById('cloze-ai-btn');
-      if (clozeAiBtn) clozeAiBtn.addEventListener('click', () => { aiGenerateCloze(); });
+      const essayDirectionSelect = document.getElementById('essay-direction-select');
+      if (essayDirectionSelect) essayDirectionSelect.addEventListener('change', () => {
+        const next = AI_ESSAY_DIRECTIONS.indexOf(essayDirectionSelect.value) !== -1
+          ? essayDirectionSelect.value : 'en-zh';
+        if (next === essayDirectionChoice) return;
+        essayDirectionChoice = next;
+        aiEssayInvalidate();
+        renderEssay();
+      });
+      const essaySizeSelect = document.getElementById('essay-size-select');
+      if (essaySizeSelect) essaySizeSelect.addEventListener('change', () => {
+        const next = AI_ESSAY_SIZES.indexOf(essaySizeSelect.value) !== -1
+          ? essaySizeSelect.value : 'small';
+        if (next === essaySizeChoice) return;
+        essaySizeChoice = next;
+        aiEssayInvalidate();
+        renderEssay();
+      });
+      const essayGenerateBtn = document.getElementById('essay-generate-btn');
+      if (essayGenerateBtn) essayGenerateBtn.addEventListener('click', () => { aiGenerateEssay(); });
+      const essayGradeBtn = document.getElementById('essay-grade-btn');
+      if (essayGradeBtn) essayGradeBtn.addEventListener('click', () => { aiGradeEssay(); });
+      const essayAnswerEl = document.getElementById('essay-answer');
+      if (essayAnswerEl) essayAnswerEl.addEventListener('input', () => {
+        // Typing only toggles GRADE; the answer is never sent until clicked.
+        // Editing also abandons a pending or applied grade: the score, the
+        // mistakes and the reference describe the PREVIOUS answer, and leaving
+        // them on screen beside changed text would misattribute them. That path
+        // re-renders, which already restores the button's label and state.
+        const st = aiState.essay;
+        if (st.gradeStatus !== 'idle') { aiEssayGradeInvalidate(); return; }
+        const btn = document.getElementById('essay-grade-btn');
+        if (!btn) return;
+        btn.disabled = !(st.status === 'ready' && !!st.item &&
+          essayAnswerEl.value.trim() !== '');
+      });
       const readerAiBtn = document.getElementById('reader-ai-btn');
       if (readerAiBtn) readerAiBtn.addEventListener('click', () => { aiGeneratePassage(); });
 
@@ -4702,8 +5480,24 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
       document.getElementById('drawer-close-btn').addEventListener('click', closeWordDrawer);
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeWordDrawer();
+        if (e.key === 'Escape') {
+          // Escape dismisses the topmost transient surface first: the sentence
+          // lookup belongs to the panel, the drawer is a full-screen overlay.
+          if (examplesDetailOpen) { closeExamplesDetail(); return; }
+          closeWordDrawer();
+        }
       });
+      // Any click outside the open sentence detail dismisses it. A click on a WORD
+      // is excluded: the button's own handler owns toggling, and closing here
+      // first would turn a second tap on the same word into a re-open instead.
+      document.addEventListener('click', (e) => {
+        if (!examplesDetailOpen) return;
+        if (e.target && typeof e.target.closest === 'function' &&
+            e.target.closest('button[data-examples-word]')) return;
+        const open = examplesDetailOpen;
+        if (open.box && open.box.contains(e.target)) return;
+        closeExamplesDetail();
+      }, true);
       document.getElementById('word-drawer-backdrop').addEventListener('click', (e) => { if (e.target.id === 'word-drawer-backdrop') closeWordDrawer(); });
       document.getElementById('drawer-audio-btn').addEventListener('click', () => { if (drawerWord) speakZh(drawerWord.hanzi); });
       document.getElementById('drawer-save-btn').addEventListener('click', () => {
@@ -4910,8 +5704,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (typeof activeStoryId === 'string' && activeStoryId.indexOf('gen_') === 0) {
           activeStoryId = STORIES[0].id;
         }
-        aiState.cloze.seq += 1;
-        aiState.cloze.status = 'idle';
+        // Essays were generated from the OUTGOING deck's words and may hold a
+        // reference translation: drop the task, the grade and both selections.
+        // The choices are reset FIRST so the invalidation records the incoming
+        // panel config rather than the outgoing one.
+        essaySelectedIds = [];
+        essayDirectionChoice = 'en-zh';
+        essaySizeChoice = 'small';
+        essayWordOptionKey = '';
+        aiEssayInvalidate();
         setView(state.activeView || 'dashboard');
         updateHeaderBadges();
         hydrateSavedRemoteWords();
