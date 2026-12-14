@@ -518,6 +518,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <button type="button" data-nav-target="dictionary" class="px-lg py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">OPEN DICTIONARY</button>
             </div>
             <div id="essay-inner" class="w-full flex flex-col items-center gap-lg">
+              <!-- SAVED ESSAYS: compact library of persisted essays. One row per
+                   record, OPEN restores the task/answer/grade into the panel and
+                   DELETE writes a tombstone. Existing tokens only. -->
+              <section id="essay-saved" class="w-full max-w-2xl border border-ink bg-paper text-ink" aria-labelledby="essay-saved-label">
+                <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
+                  <span id="essay-saved-label" class="font-label text-label-sm uppercase">SAVED ESSAYS</span>
+                  <span id="essay-saved-status" role="status" aria-live="polite" class="font-label text-label-sm uppercase opacity-70 tabular-nums">0 SAVED</span>
+                </div>
+                <div id="essay-saved-list" class="flex flex-col divide-y divide-ink max-h-56 overflow-y-auto"></div>
+              </section>
               <div class="w-full max-w-2xl border border-ink bg-paper text-ink">
                 <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
                   <span class="font-label text-label-sm uppercase">ESSAY WRITING // TRANSLATE THE TASK</span>
@@ -567,7 +577,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               </div>
               <div id="essay-result" class="hidden w-full max-w-2xl border border-ink bg-paper text-ink flex-col">
                 <div class="flex flex-wrap items-center justify-between gap-sm border-b border-ink px-md py-sm">
-                  <span class="font-label text-label-sm uppercase">GRADE // SESSION ONLY</span>
+                  <span class="font-label text-label-sm uppercase">GRADE // SAVED</span>
                   <span id="essay-score" class="font-label text-label-md uppercase tabular-nums"></span>
                 </div>
                 <div class="px-md py-md flex flex-col gap-md">
@@ -1002,6 +1012,12 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         readStoryIds: ['s1'],
         watchedVideoIds: [],
         customWords: [],
+        // Phase 5: saved AI work (generated readings + essays). Persisted per
+        // state scope and mirrored to public.saved_ai_work when signed in.
+        savedAiWork: [],
+        // The saved record the reader/essay panel last had open, so a reload
+        // reopens the same item instead of the first static story.
+        activeAiWorkId: '',
         streak: 1,
         lastActiveDate: '',
         pinyinOn: true,
@@ -1016,6 +1032,159 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return y + '-' + m + '-' + day;
       }
 
+      // ---------- Phase 5: saved AI work (client mirror of 0018) ----------
+      // The shapes below are the EXACT key sets validated by
+      // public.saved_ai_work_content_valid (0018_saved_ai_work.sql):
+      //   passage = {title,hanzi,pinyin_lines[],en,size,used_word_ids[]}
+      //   essay   = {source,reference,direction,size,words[],answer,grade|null}
+      // Anything else — an unknown key, a wrong type, an out-of-bound value, a
+      // malformed grade — is dropped here so a hostile/garbled localStorage row
+      // or a remote payload can never reach a render or a queue upsert.
+      const SAVED_WORK_SIZES = ['small', 'average', 'big'];
+      const SAVED_WORK_DIRECTIONS = ['en-zh', 'zh-en'];
+      // Bounds mirror the SQL bounds (which are >= the ai-generate contract).
+      const SAVED_WORK_LIMITS = {
+        title: 300, hanzi: 2000, en: 2000,
+        pinyinLines: { min: 1, max: 24, chars: 800 },
+        usedWordIds: { min: 0, max: 20, chars: 200 },
+        source: 1600, reference: 1600,
+        words: { min: 2, max: 20, chars: 200 },
+        answer: 1600,
+        feedback: 1000,
+        mistakes: 20,
+        excerpt: 200, correction: 200, explanation: 300,
+        id: 100
+      };
+      const SAVED_WORK_KINDS = ['passage', 'essay'];
+
+      function swStr(value, min, max) {
+        if (typeof value !== 'string') return null;
+        const trimmed = value.trim();
+        if (trimmed.length < min || trimmed.length > max) return null;
+        return trimmed;
+      }
+
+      function swStrArray(value, minLen, maxLen, maxChars) {
+        if (!Array.isArray(value)) return null;
+        if (value.length < minLen || value.length > maxLen) return null;
+        const out = [];
+        for (let i = 0; i < value.length; i++) {
+          const s = swStr(value[i], 1, maxChars);
+          if (s === null) return null;
+          out.push(s);
+        }
+        return out;
+      }
+
+      // null = valid "ungraded"; undefined = invalid (drop the record).
+      function swGrade(value) {
+        if (value === null || value === undefined) return null;
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+        const keys = Object.keys(value);
+        if (keys.length !== 3) return undefined;
+        if (keys.indexOf('score') === -1 || keys.indexOf('mistakes') === -1 ||
+          keys.indexOf('feedback') === -1) return undefined;
+        const score = value.score;
+        if (typeof score !== 'number' || !isFinite(score)) return undefined;
+        if (score < 0 || score > 100 || score !== Math.trunc(score)) return undefined;
+        const feedback = swStr(value.feedback, 1, SAVED_WORK_LIMITS.feedback);
+        if (feedback === null) return undefined;
+        if (!Array.isArray(value.mistakes) || value.mistakes.length > SAVED_WORK_LIMITS.mistakes) return undefined;
+        const mistakes = [];
+        for (let i = 0; i < value.mistakes.length; i++) {
+          const m = value.mistakes[i];
+          if (!m || typeof m !== 'object' || Array.isArray(m)) return undefined;
+          const mKeys = Object.keys(m);
+          if (mKeys.length !== 3) return undefined;
+          const excerpt = swStr(m.excerpt, 1, SAVED_WORK_LIMITS.excerpt);
+          const correction = swStr(m.correction, 1, SAVED_WORK_LIMITS.correction);
+          const explanation = swStr(m.explanation, 1, SAVED_WORK_LIMITS.explanation);
+          if (excerpt === null || correction === null || explanation === null) return undefined;
+          mistakes.push({ excerpt: excerpt, correction: correction, explanation: explanation });
+        }
+        return { score: score, mistakes: mistakes, feedback: feedback };
+      }
+
+      function sanitizeSavedWorkContent(kind, raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const keys = Object.keys(raw);
+        if (kind === 'passage') {
+          const want = ['title', 'hanzi', 'pinyin_lines', 'en', 'size', 'used_word_ids'];
+          if (keys.length !== want.length) return null;
+          if (!want.every(function (k) { return keys.indexOf(k) !== -1; })) return null;
+          const title = swStr(raw.title, 1, SAVED_WORK_LIMITS.title);
+          const hanzi = swStr(raw.hanzi, 1, SAVED_WORK_LIMITS.hanzi);
+          const en = swStr(raw.en, 1, SAVED_WORK_LIMITS.en);
+          const pinyin = swStrArray(raw.pinyin_lines, SAVED_WORK_LIMITS.pinyinLines.min,
+            SAVED_WORK_LIMITS.pinyinLines.max, SAVED_WORK_LIMITS.pinyinLines.chars);
+          const used = swStrArray(raw.used_word_ids, SAVED_WORK_LIMITS.usedWordIds.min,
+            SAVED_WORK_LIMITS.usedWordIds.max, SAVED_WORK_LIMITS.usedWordIds.chars);
+          if (title === null || hanzi === null || en === null || pinyin === null || used === null) return null;
+          if (SAVED_WORK_SIZES.indexOf(raw.size) === -1) return null;
+          return {
+            title: title, hanzi: hanzi, pinyin_lines: pinyin, en: en,
+            size: raw.size, used_word_ids: used
+          };
+        }
+        if (kind === 'essay') {
+          const want = ['source', 'reference', 'direction', 'size', 'words', 'answer', 'grade'];
+          if (keys.length !== want.length) return null;
+          if (!want.every(function (k) { return keys.indexOf(k) !== -1; })) return null;
+          const source = swStr(raw.source, 1, SAVED_WORK_LIMITS.source);
+          const reference = swStr(raw.reference, 1, SAVED_WORK_LIMITS.reference);
+          // answer is empty until the learner writes one (0..1600 chars)
+          if (typeof raw.answer !== 'string' || raw.answer.length > SAVED_WORK_LIMITS.answer) return null;
+          const answer = raw.answer;
+          const words = swStrArray(raw.words, SAVED_WORK_LIMITS.words.min,
+            SAVED_WORK_LIMITS.words.max, SAVED_WORK_LIMITS.words.chars);
+          const grade = swGrade(raw.grade);
+          if (source === null || reference === null || words === null || grade === undefined) return null;
+          if (SAVED_WORK_DIRECTIONS.indexOf(raw.direction) === -1) return null;
+          if (SAVED_WORK_SIZES.indexOf(raw.size) === -1) return null;
+          return {
+            source: source, reference: reference, direction: raw.direction,
+            size: raw.size, words: words, answer: answer, grade: grade
+          };
+        }
+        return null;
+      }
+
+      // Validates one saved_ai_work record in either local or remote shape.
+      // Local rows carry {id, kind, content, updatedAt}; get_user_state rows
+      // carry {id, kind, content, updated_at, deleted_at}. `deletedAt` is kept
+      // so a tombstone can never be resurrected by a stale re-upsert.
+      function sanitizeSavedWork(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const id = swStr(raw.id, 1, SAVED_WORK_LIMITS.id);
+        if (id === null) return null;
+        if (SAVED_WORK_KINDS.indexOf(raw.kind) === -1) return null;
+        const content = sanitizeSavedWorkContent(raw.kind, raw.content);
+        if (!content) return null;
+        const out = { id: id, kind: raw.kind, content: content };
+        const ts = typeof raw.updatedAt === 'number' ? raw.updatedAt
+          : (typeof raw.updated_at === 'string' ? (Date.parse(raw.updated_at) || 0) : 0);
+        if (ts > 0) out.updatedAt = ts;
+        if (typeof raw.deleted_at === 'string' && raw.deleted_at) {
+          out.deletedAt = Date.parse(raw.deleted_at) || 0;
+        } else if (typeof raw.deletedAt === 'number' && raw.deletedAt > 0) {
+          out.deletedAt = raw.deletedAt;
+        }
+        return out;
+      }
+
+      function sanitizeSavedWorkList(raw) {
+        if (!Array.isArray(raw)) return [];
+        const out = [];
+        const seen = {};
+        for (let i = 0; i < raw.length; i++) {
+          const rec = sanitizeSavedWork(raw[i]);
+          if (!rec || seen[rec.id]) continue;
+          seen[rec.id] = true;
+          out.push(rec);
+        }
+        return out;
+      }
+
       function validateState(raw) {
         const out = Object.assign({}, defaultState);
         // Never share array references with the pristine baseline: callers
@@ -1025,6 +1194,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         out.readStoryIds = defaultState.readStoryIds.slice();
         out.watchedVideoIds = defaultState.watchedVideoIds.slice();
         out.customWords = defaultState.customWords.slice();
+        out.savedAiWork = [];
         if (!raw || typeof raw !== 'object') return out;
         const arrayFields = ['savedIds', 'masteredIds', 'readStoryIds', 'watchedVideoIds'];
         arrayFields.forEach(f => {
@@ -1047,6 +1217,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (typeof raw.hskLevel === 'number' && raw.hskLevel >= 1 && raw.hskLevel <= 6) out.hskLevel = Math.floor(raw.hskLevel);
         if (typeof raw.activeView === 'string' && ['dashboard', 'dictionary', 'saved', 'reading', 'videos'].includes(raw.activeView)) {
           out.activeView = raw.activeView;
+        }
+        out.savedAiWork = sanitizeSavedWorkList(raw.savedAiWork);
+        if (typeof raw.activeAiWorkId === 'string' && raw.activeAiWorkId) {
+          const found = out.savedAiWork.some(function (r) {
+            return r.id === raw.activeAiWorkId && !r.deletedAt;
+          });
+          out.activeAiWorkId = found ? raw.activeAiWorkId : '';
         }
         return out;
       }
@@ -1226,6 +1403,17 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         // A lookup left open in AI EXAMPLES would stay in the DOM while its
         // panel is hidden, so leaving SAVED dismisses it here.
         if (viewName !== 'saved') closeExamplesDetail();
+        // A draft answer still inside its debounce window belongs to the essay
+        // record, not to this view: flush it before the SAVED view is hidden so
+        // navigating away cannot lose text the user just typed.
+        if (viewName !== 'saved') flushEssayDraftQuietly();
+      }
+
+      // Flush helper for view changes. Function declarations hoist, so the
+      // essay helper always exists here; this stays a named function so the
+      // intent is readable at the call site.
+      function flushEssayDraftQuietly() {
+        if (typeof aiEssayFlushDraft === 'function') aiEssayFlushDraft();
       }
 
       function renderDashboard() {
@@ -1976,8 +2164,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       }
 
       function storyIsRead(id) {
-        if (generatedReadIds.has(id)) return true;
-        return state.readStoryIds.includes(id);
+        return state.readStoryIds.indexOf(id) !== -1;
       }
 
       function storyHanzi(story) {
@@ -3585,12 +3772,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         },
         // `essay` backs the ESSAY WRITING tab. Two sub-states share one seq:
         // `gen` owns the generated source text, `grade` owns the graded result.
-        // Everything here is session-only and dropped when the selection, the
-        // tab, the deck or the account changes (see aiEssayInvalidate).
+        // The task, the answer and the grade are PERSISTED in state.savedAiWork
+        // (kind 'essay'); `savedWorkId` is the record this panel is editing, so
+        // an edit writes through to that row instead of minting a new one.
         essay: {
           status: 'idle', seq: 0, settled: 0, error: '',
           wordIds: [], direction: 'en-zh', size: 'small', hskLevel: 0,
-          item: null, requestedIds: [], usedWordIds: [],
+          item: null, requestedIds: [], usedWordIds: [], savedWorkId: '',
           gradeStatus: 'idle', gradeSeq: 0, gradeSettled: 0, gradeError: '',
           grade: null, gradedSource: ''
         },
@@ -3610,11 +3798,42 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       let essayDirectionChoice = 'en-zh';
       let essaySizeChoice = 'small';
       let essayWordOptionKey = '';
-      // Session-only generated stories and their read markers. Never written to
-      // localStorage and never added to state.readStoryIds.
+      // The saved essay record currently open in the panel, the identity key of
+      // the rendered library list, and the debounce timer for a draft answer.
+      let essayOpenWorkId = '';
+      // null (not '') so the first render always paints: '' is also the key of
+      // an EMPTY library, which would suppress the "no saved essays" message.
+      let essaySavedListKey = null;
+      let essayAnswerSaveTimer = null;
+      const ESSAY_ANSWER_DEBOUNCE_MS = 600;
+      // Phase 5: generated readings and essays are PERSISTED (state.savedAiWork)
+      // and mirrored to public.saved_ai_work. GENERATED_STORIES is only the
+      // derived in-memory view of the passage records, rebuilt from state on
+      // every scope activation and after every applied delta, so a reload or a
+      // second device restores exactly the same items.
       const GENERATED_STORIES = [];
-      const generatedReadIds = new Set();
-      let generatedStorySeq = 0;
+      // Stable, collision-resistant client id: 0018 stores `id text` with a
+      // gen_random_uuid() default and a 1..100 char bound, so gen_<uuid> is
+      // both storable and stable across reloads/devices.
+      function genUuid() {
+        try {
+          if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+          }
+        } catch (e) {}
+        const hex = '0123456789abcdef';
+        let out = '';
+        for (let i = 0; i < 36; i++) {
+          if (i === 8 || i === 13 || i === 18 || i === 23) { out += '-'; continue; }
+          if (i === 14) { out += '4'; continue; }
+          const r = Math.floor(Math.random() * 16);
+          out += (i === 19) ? hex[(r & 0x3) | 0x8] : hex[r];
+        }
+        return out;
+      }
+      function genWorkId() {
+        return 'gen_' + genUuid();
+      }
 
       function aiText(value) {
         return typeof value === 'string' ? value.trim() : '';
@@ -4645,6 +4864,77 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         }
       }
 
+      function renderEssaySavedList() {
+        const list = document.getElementById('essay-saved-list');
+        const status = document.getElementById('essay-saved-status');
+        if (!list) return;
+        const items = savedWorkSorted('essay');
+        if (status) {
+          status.textContent = items.length === 1 ? '1 SAVED' : items.length + ' SAVED';
+        }
+        // Identity key so a re-render only rebuilds the rows when the library
+        // actually changed (open state included, since it is aria-pressed).
+        const key = items.map(function (r) {
+          return r.id + ':' + (r.updatedAt || 0) + ':' + (r.id === essayOpenWorkId ? '1' : '0');
+        }).join(',');
+        if (key === essaySavedListKey && list.children.length === items.length) return;
+        essaySavedListKey = key;
+        list.textContent = '';
+        if (items.length === 0) {
+          const empty = document.createElement('p');
+          empty.className = 'px-md py-sm font-label text-label-sm uppercase opacity-70 leading-relaxed';
+          empty.textContent = 'NO SAVED ESSAYS — GENERATE ONE TO KEEP IT';
+          list.appendChild(empty);
+          return;
+        }
+        items.forEach(function (rec) {
+          const c = rec.content;
+          const isOpen = rec.id === essayOpenWorkId;
+          const row = document.createElement('div');
+          row.className = 'flex flex-wrap items-center justify-between gap-sm px-md py-sm' +
+            (isOpen ? ' bg-ink text-paper' : '');
+          row.setAttribute('data-essay-saved-row', rec.id);
+          const meta = document.createElement('div');
+          meta.className = 'flex flex-col gap-xs min-w-0 flex-1';
+          const title = document.createElement('span');
+          title.className = 'font-label text-label-sm uppercase tabular-nums';
+          const direction = c.direction === 'zh-en' ? 'ZH → EN' : 'EN → ZH';
+          const flags = [
+            direction,
+            c.size.toUpperCase(),
+            c.words.length + ' WORD' + (c.words.length === 1 ? '' : 'S'),
+            c.grade ? 'SCORE ' + c.grade.score : (c.answer ? 'DRAFT' : 'UNANSWERED')
+          ];
+          title.textContent = flags.join(' // ');
+          const preview = document.createElement('span');
+          preview.className = 'font-body text-body-md opacity-80 break-words';
+          preview.textContent = c.source.length > 96 ? c.source.slice(0, 96) + '…' : c.source;
+          meta.appendChild(title);
+          meta.appendChild(preview);
+          const actions = document.createElement('div');
+          actions.className = 'flex shrink-0 gap-xs font-label text-label-sm uppercase';
+          const actionCls = 'px-sm py-xs border border-current bg-transparent ' +
+            'hover:bg-signal hover:text-paper transition-colors duration-snap cursor-pointer ' +
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal';
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.className = actionCls;
+          openBtn.setAttribute('data-essay-saved-open', rec.id);
+          openBtn.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
+          openBtn.textContent = isOpen ? 'OPEN ✓' : 'OPEN';
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = actionCls;
+          delBtn.setAttribute('data-essay-saved-delete', rec.id);
+          delBtn.textContent = 'DELETE';
+          actions.appendChild(openBtn);
+          actions.appendChild(delBtn);
+          row.appendChild(meta);
+          row.appendChild(actions);
+          list.appendChild(row);
+        });
+      }
+
       function renderEssay() {
         const words = aiEssayWords();
         const st = aiState.essay;
@@ -4715,9 +5005,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           if (st.gradeStatus === 'loading') gradeStatusEl.textContent = 'GRADING ESSAY…';
           else if (st.gradeStatus === 'cap') gradeStatusEl.textContent = 'AI DAILY LIMIT REACHED — ESSAY NOT GRADED';
           else if (st.gradeStatus === 'error') gradeStatusEl.textContent = 'AI UNAVAILABLE — ESSAY NOT GRADED, YOUR TEXT IS KEPT';
-          else if (st.gradeStatus === 'ready') gradeStatusEl.textContent = 'GRADED // SESSION ONLY';
+          else if (st.gradeStatus === 'ready') gradeStatusEl.textContent = 'GRADED // SAVED';
           else gradeStatusEl.textContent = '';
         }
+        // The library is part of this panel, so it re-renders with it.
+        renderEssaySavedList();
       }
 
       // Drops every generated/graded artifact and abandons in-flight replies.
@@ -4725,6 +5017,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       // regenerate and any deck/account swap.
       function aiEssayInvalidate() {
         const st = aiState.essay;
+        // A pending draft-answer write belongs to the outgoing task; dropping it
+        // here is what stops a late timer from resurrecting a discarded essay.
+        if (essayAnswerSaveTimer) { clearTimeout(essayAnswerSaveTimer); essayAnswerSaveTimer = null; }
         st.seq += 1;
         st.gradeSeq += 1;
         st.status = 'idle';
@@ -4733,10 +5028,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         st.wordIds = [];
         st.requestedIds = [];
         st.usedWordIds = [];
+        st.savedWorkId = '';
         st.gradeStatus = 'idle';
         st.gradeError = '';
         st.grade = null;
         st.gradedSource = '';
+        // The panel no longer edits a stored record.
+        essayOpenWorkId = '';
         // No task exists any more, so the reported config describes the panel,
         // not a discarded request. Otherwise the debug state would keep
         // claiming a direction/size that was just changed under it.
@@ -4745,6 +5043,119 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         st.hskLevel = 0;
         const answerEl = document.getElementById('essay-answer');
         if (answerEl) answerEl.value = '';
+        // Repaint the task/result cards HERE, not only from the caller. Leaving
+        // the tab or the whole SAVED view invalidates while that panel is being
+        // hidden, and a hidden node still carries its text: without this, a
+        // discarded task (and the reference translation in a graded card) would
+        // survive in the DOM until the tab happened to render again.
+        renderEssayTask(st, []);
+        renderEssayResult(st);
+      }
+
+      // Persist the essay panel's current content into its saved_ai_work record.
+      // Called after generate, after a debounced answer edit and after a grade.
+      // Returns the record (or null when there is nothing storeable yet).
+      function aiEssayPersist() {
+        const st = aiState.essay;
+        if (st.status !== 'ready' || !st.item || !st.savedWorkId) return null;
+        const answerVal = document.getElementById('essay-answer');
+        const answer = answerVal ? answerVal.value.slice(0, AI_MAX_ESSAY_ANSWER_CHARS) : '';
+        const content = {
+          source: st.item.source_text || '',
+          reference: st.item.reference_translation || '',
+          direction: st.direction,
+          size: st.size,
+          words: (Array.isArray(st.usedWordIds) && st.usedWordIds.length
+            ? st.usedWordIds
+            : st.requestedIds).slice(0, AI_MAX_ESSAY_WORDS),
+          answer: answer,
+          grade: st.gradeStatus === 'ready' && st.grade ? st.grade : null
+        };
+        const rec = saveAiWork('essay', st.savedWorkId, content);
+        if (!rec) return null;
+        essayOpenWorkId = rec.id;
+        if (state.activeAiWorkId !== rec.id) state.activeAiWorkId = rec.id;
+        saveState();
+        return rec;
+      }
+
+      // Flushes a still-debounced draft answer before that panel state is
+      // discarded (leaving the skill tab or the SAVED view). Without this,
+      // typing and navigating inside ESSAY_ANSWER_DEBOUNCE_MS would drop the
+      // text while the record stays on disk with a stale, empty answer.
+      function aiEssayFlushDraft() {
+        if (!essayAnswerSaveTimer) return;
+        clearTimeout(essayAnswerSaveTimer);
+        essayAnswerSaveTimer = null;
+        const st = aiState.essay;
+        // Ownership guard: only write when the record this panel is editing
+        // still lives in the CURRENT state scope. After an account swap the
+        // draft belongs to the outgoing deck, so a late flush must be a no-op
+        // rather than write one account's answer into another's saved work.
+        const rec = st.savedWorkId ? savedWorkById(st.savedWorkId) : null;
+        if (!rec || rec.deletedAt) return;
+        if (aiEssayPersist()) essaySavedListKey = null;
+      }
+
+      // Restores one persisted essay into the panel: selection, direction/size,
+      // source/reference, answer and grade. Word ids that already left the deck
+      // are dropped (they cannot be re-sent), but the stored source text still
+      // renders, so an old task remains readable.
+      function aiEssayOpenSavedWork(id) {
+        const rec = savedWorkById(id);
+        if (!rec || rec.kind !== 'essay' || rec.deletedAt) return;
+        // A draft still inside its debounce belongs to the record currently in
+        // the panel: persist it before the panel is repointed, otherwise the
+        // timer would later write the outgoing answer into this new record.
+        aiEssayFlushDraft();
+        const c = rec.content;
+        const deck = aiEssayWords();
+        essaySelectedIds = c.words.filter(function (wid) {
+          return deck.some(function (w) { return w.id === wid; });
+        });
+        essayDirectionChoice = SAVED_WORK_DIRECTIONS.indexOf(c.direction) !== -1 ? c.direction : 'en-zh';
+        essaySizeChoice = SAVED_WORK_SIZES.indexOf(c.size) !== -1 ? c.size : 'small';
+        essayWordOptionKey = '';
+        const st = aiState.essay;
+        st.seq += 1;
+        st.gradeSeq += 1;
+        st.status = 'ready';
+        st.error = '';
+        st.item = { source_text: c.source, reference_translation: c.reference };
+        st.direction = essayDirectionChoice;
+        st.size = essaySizeChoice;
+        st.hskLevel = aiEssayHsk(aiEssaySelectedWords());
+        st.wordIds = essaySelectedIds.slice();
+        // requestedIds drives the "words left the deck" guard, so it holds only
+        // ids that still resolve; the full stored set stays on the record.
+        st.requestedIds = essaySelectedIds.slice();
+        st.usedWordIds = c.words.slice();
+        st.savedWorkId = rec.id;
+        st.gradeStatus = c.grade ? 'ready' : 'idle';
+        st.gradeError = '';
+        st.grade = c.grade || null;
+        st.gradedSource = c.grade ? c.source : '';
+        essayOpenWorkId = rec.id;
+        state.activeAiWorkId = rec.id;
+        const answerEl = document.getElementById('essay-answer');
+        if (answerEl) answerEl.value = c.answer || '';
+        saveState();
+        renderEssay();
+      }
+
+      // Tombstones one saved essay and clears the panel if it was the open one.
+      function aiDeleteSavedEssay(id) {
+        const rec = savedWorkById(id);
+        if (!rec || rec.kind !== 'essay' || rec.deletedAt) return;
+        tombstoneAiWork(id);
+        if (essayOpenWorkId === id || aiState.essay.savedWorkId === id) {
+          essayOpenWorkId = '';
+          essayWordOptionKey = '';
+          aiEssayInvalidate();
+        }
+        if (state.activeAiWorkId === id) state.activeAiWorkId = '';
+        saveState();
+        renderEssay();
       }
 
       // Drops only the graded artifact, keeping the task and the answer. Used
@@ -4759,6 +5170,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         st.gradeError = '';
         st.grade = null;
         st.gradedSource = '';
+        // The stored grade describes the PREVIOUS answer, so it is cleared on the
+        // record as well (the task and the answer stay saved).
+        if (st.savedWorkId) {
+          if (aiEssayPersist()) essaySavedListKey = null;
+        }
         renderEssay();
       }
 
@@ -4796,6 +5212,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         st.wordIds = essaySelectedIds.slice();
         st.requestedIds = context.map(function (w) { return w.word_id; });
         st.usedWordIds = [];
+        st.savedWorkId = '';
         st.gradeStatus = 'idle';
         st.gradeError = '';
         st.grade = null;
@@ -4824,6 +5241,12 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           } else {
             st.usedWordIds = [];
           }
+          // Persist the new task as its own saved_ai_work essay record. A stable
+          // id is minted here and reused by every later answer/grade edit, so
+          // one essay stays one row.
+          essayOpenWorkId = '';
+          st.savedWorkId = genWorkId();
+          if (aiEssayPersist()) essaySavedListKey = null;
         } else {
           st.status = aiErrorKind(res.error);
           st.error = res.error;
@@ -4874,12 +5297,127 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           st.gradeStatus = 'ready';
           st.grade = res.item;
           st.gradedSource = sourceText;
+          // The grade belongs to the persisted record: write it through so a
+          // reload (or the other device) restores the score, mistakes and the
+          // reference, not a bare task.
+          if (aiEssayPersist()) essaySavedListKey = null;
         } else {
           st.gradeStatus = aiErrorKind(res.error);
           st.gradeError = res.error;
         }
         st.gradeSettled += 1;
         renderEssay();
+      }
+
+      // ---- saved AI work (Phase 5 persistence core) ----
+      // One user-owned collection backs both generated readings and essays.
+      // Rows are immutable value objects: every mutation replaces the record,
+      // so snapshot diffing sees a new `ts` and the queue upserts it. Deleting
+      // writes a DURABLE tombstone into state (deletedAt) rather than splicing
+      // the row out, so the tombstone can be mirrored to the server and can
+      // never be resurrected by a stale pull.
+
+      function savedWorkAll() {
+        return Array.isArray(state.savedAiWork) ? state.savedAiWork : [];
+      }
+
+      function savedWorkLive(kind) {
+        return savedWorkAll().filter(function (r) {
+          if (r.deletedAt) return false;
+          if (kind && r.kind !== kind) return false;
+          return true;
+        });
+      }
+
+      function savedWorkById(id) {
+        if (typeof id !== 'string' || id === '') return null;
+        const list = savedWorkAll();
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].id === id) return list[i];
+        }
+        return null;
+      }
+
+      function savedWorkIsRead(id) {
+        const rec = savedWorkById(id);
+        return !!rec && !rec.deletedAt && state.readStoryIds.indexOf(id) !== -1;
+      }
+
+      // Newest first: the selector lists the most recent work at the top.
+      function savedWorkSorted(kind) {
+        return savedWorkLive(kind).slice().sort(function (a, b) {
+          return (b.updatedAt || 0) - (a.updatedAt || 0) || (a.id < b.id ? -1 : 1);
+        });
+      }
+
+      // Single write path. `content` is re-validated before it is stored, so a
+      // row that 0018 would reject can never reach the queue or a pull diff.
+      // `updatedAt` must be STRICTLY greater than the previous stamp: the diff
+      // in handleStateChange treats an equal ts + equal deleted flag as "no
+      // change", so a same-millisecond edit (typing, a fast regrade) would
+      // otherwise be silently dropped from the sync queue.
+      function nextWorkTs(prev) {
+        const now = Date.now();
+        const before = prev && typeof prev.updatedAt === 'number' ? prev.updatedAt : 0;
+        return now > before ? now : before + 1;
+      }
+
+      function saveAiWork(kind, id, content) {
+        const clean = sanitizeSavedWorkContent(kind, content);
+        if (!clean || !id) return null;
+        const prev = savedWorkById(id);
+        const rec = { id: id, kind: kind, content: clean, updatedAt: nextWorkTs(prev) };
+        const list = savedWorkAll().slice();
+        let replaced = false;
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].id === id) { list[i] = rec; replaced = true; break; }
+        }
+        if (!replaced) list.push(rec);
+        state.savedAiWork = list;
+        return rec;
+      }
+
+      // Tombstone in place: the row keeps its id + validated content (0018 has
+      // NOT NULL content) and gains deletedAt, which the queue turns into a
+      // deleted_at upsert.
+      function tombstoneAiWork(id) {
+        const rec = savedWorkById(id);
+        if (!rec || rec.deletedAt) return null;
+        const ts = nextWorkTs(rec);
+        const next = { id: rec.id, kind: rec.kind, content: rec.content, updatedAt: ts, deletedAt: ts };
+        const list = savedWorkAll().slice();
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].id === id) { list[i] = next; break; }
+        }
+        state.savedAiWork = list;
+        return next;
+      }
+
+      // Rebuilds GENERATED_STORIES from the persisted passage records. Called on
+      // every scope activation and after every applied delta, so the reader list
+      // is always a pure function of state (never a second source of truth).
+      function rebuildGeneratedStories() {
+        GENERATED_STORIES.length = 0;
+        savedWorkLive('passage').forEach(function (rec) {
+          const c = rec.content;
+          const story = aiBuildGeneratedStory(
+            { title: c.title, hanzi: c.hanzi, pinyin_lines: c.pinyin_lines, en: c.en },
+            0,
+            { requested: c.used_word_ids.slice(), used: c.used_word_ids.slice() },
+            rec.id
+          );
+          if (story) {
+            // hsk is not part of the 0018 passage shape; the deck's level is a
+            // display label only, so it is derived rather than invented.
+            story.hsk = clampHsk(state.hskLevel);
+            GENERATED_STORIES.push(story);
+          }
+        });
+        // Keep the active story valid after a restore or a remote delete.
+        if (typeof activeStoryId === 'string' && activeStoryId.indexOf('gen_') === 0) {
+          const still = GENERATED_STORIES.some(function (s) { return s.id === activeStoryId; });
+          if (!still) activeStoryId = STORIES[0].id;
+        }
       }
 
       // ---- passage task (reading panel) ----
@@ -5005,15 +5543,14 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return tokens;
       }
 
-      function aiBuildGeneratedStory(item, hskLevel, usedWordIds) {
+      function aiBuildGeneratedStory(item, hskLevel, usedWordIds, id) {
         const sentences = aiSplitPassageSentences(item.hanzi);
         if (sentences.length !== item.pinyin_lines.length || sentences.length === 0) return null;
         const groups = sentences.map(function (sentence) {
           return { text: sentence, tokens: aiTokenizeGenerated(sentence) };
         });
-        generatedStorySeq += 1;
         return {
-          id: 'gen_' + generatedStorySeq,
+          id: id || genWorkId(),
           hsk: hskLevel,
           title: item.title,
           english: item.en,
@@ -5185,11 +5722,34 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         const usedWords = res.usedWordIds.filter(function (id) {
           return wordContext.some(function (w) { return w.word_id === id; });
         });
+        // Stable id is minted BEFORE the story is built: the record id and the
+        // in-memory story id must be the same string, or a reload would restore
+        // a passage the reader can no longer address.
+        const workId = genWorkId();
         const generated = aiBuildGeneratedStory(res.item, hsk, {
           requested: wordContext.map(function (w) { return w.word_id; }),
           used: usedWords
-        });
+        }, workId);
         if (!generated) {
+          st.status = 'error';
+          st.error = 'unusable_item';
+          st.settled += 1;
+          renderPassageAi();
+          return;
+        }
+        // Persist first: the saved record is the source of truth, and the
+        // in-memory list is rebuilt from it. If 0018 would reject the content
+        // (sanitizeSavedWorkContent returns null) nothing is stored, so the
+        // reader never shows an item that cannot be restored.
+        const saved = saveAiWork('passage', workId, {
+          title: res.item.title,
+          hanzi: res.item.hanzi,
+          pinyin_lines: res.item.pinyin_lines.slice(),
+          en: res.item.en,
+          size: size,
+          used_word_ids: usedWords.slice()
+        });
+        if (!saved) {
           st.status = 'error';
           st.error = 'unusable_item';
           st.settled += 1;
@@ -5201,18 +5761,52 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         st.storyId = generated.id;
         st.settled += 1;
         activeStoryId = generated.id;
+        state.activeAiWorkId = generated.id;
+        saveState();
         renderReadingView();
       }
 
-      // Deleting a generated passage is session-only: the story leaves the list,
-      // its read marker is dropped and the reader falls back to a story that
-      // still exists. Static stories never expose this control.
+      // Deleting a generated passage writes a durable tombstone: the row stays
+      // in state (and is mirrored to saved_ai_work) with deletedAt set, so every
+      // device converges and a stale pull cannot resurrect it. Its read marker
+      // is dropped too. Static stories never expose this control and are never
+      // deletable.
       function aiDeleteGeneratedStory(storyId) {
         const story = GENERATED_STORIES.find(function (s) { return s.id === storyId; });
         if (!story) return;
-        const idx = GENERATED_STORIES.indexOf(story);
-        if (idx !== -1) GENERATED_STORIES.splice(idx, 1);
-        generatedReadIds.delete(storyId);
+        const rec = savedWorkById(storyId);
+        if (!rec || rec.kind !== 'passage' || rec.deletedAt) return;
+        // Compare against the story actually on screen (`activeStory()` falls
+        // back to the first entry when activeStoryId is stale) so a delete can
+        // never leave the reader pointing at a row that no longer exists.
+        const rendered = activeStory();
+        const wasActive = !rendered || rendered.id === storyId;
+        // Pick the replacement BEFORE the tombstone drops this row from the
+        // derived list: the nearest remaining generated passage (the following
+        // one, else the previous), and only when no generated passage is left
+        // does the reader fall back to the first static story. This has to be
+        // decided here because rebuildGeneratedStories() rewrites activeStoryId
+        // to STORIES[0] the moment the deleted id is no longer live — which
+        // would strand the reader on a static story while generated ones remain
+        // (and leave DELETE hidden on the story the user was still reading).
+        const genIdx = GENERATED_STORIES.findIndex(function (s) { return s.id === storyId; });
+        const remainingGen = GENERATED_STORIES.filter(function (s) { return s.id !== storyId; });
+        const nextId = remainingGen.length
+          ? remainingGen[genIdx] || remainingGen[remainingGen.length - 1]
+          : STORIES[0];
+        tombstoneAiWork(storyId);
+        if (state.readStoryIds.indexOf(storyId) !== -1) {
+          state.readStoryIds = state.readStoryIds.filter(function (x) { return x !== storyId; });
+        }
+        // Keep the persisted "open reading" pointing at a story that still
+        // exists, so a reload reopens it instead of the first static story.
+        if (wasActive) {
+          activeStoryId = nextId.id;
+          state.activeAiWorkId = nextId.generated ? nextId.id : '';
+        } else if (state.activeAiWorkId === storyId) {
+          state.activeAiWorkId = '';
+        }
+        rebuildGeneratedStories();
         const st = aiState.passage;
         st.deleted += 1;
         // Deleting is a session change: any in-flight passage is abandoned so a
@@ -5221,10 +5815,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         st.status = 'idle';
         st.storyId = null;
         st.error = '';
-        if (activeStoryId === storyId) {
-          const remaining = allStories();
-          activeStoryId = remaining.length ? remaining[remaining.length - 1].id : null;
-        }
+        saveState();
         renderReadingView();
       }
 
@@ -5271,7 +5862,31 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               deletedCount: aiState.passage.deleted,
               settled: aiState.passage.settled
             },
-            generatedReadIds: Array.from(generatedReadIds)
+            // Persisted work summaries (ids/kinds/flags only, never payloads).
+            savedAiWork: savedWorkAll().map(function (r) {
+              const summary = {
+                id: r.id,
+                kind: r.kind,
+                deleted: !!r.deletedAt,
+                updatedAt: r.updatedAt || 0
+              };
+              if (r.kind === 'passage') {
+                summary.read = savedWorkIsRead(r.id);
+                summary.size = r.content.size;
+              } else {
+                summary.answered = r.content.answer !== '';
+                summary.graded = !!r.content.grade;
+                summary.direction = r.content.direction;
+                summary.size = r.content.size;
+                summary.wordIds = r.content.words.slice();
+              }
+              return summary;
+            }),
+            savedWorkIds: savedWorkLive().map(function (r) { return r.id; }),
+            // Read markers now live in state.readStoryIds (persisted + synced).
+            generatedReadIds: savedWorkLive('passage')
+              .filter(function (r) { return state.readStoryIds.indexOf(r.id) !== -1; })
+              .map(function (r) { return r.id; })
           };
         },
         generate: function (task) {
@@ -5291,6 +5906,17 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       document.addEventListener('click', (e) => {
         const navBtn = e.target.closest('[data-nav-target]');
         if (navBtn) { setView(navBtn.getAttribute('data-nav-target')); return; }
+        // SAVED ESSAYS library: delegated so a re-render never leaks listeners.
+        const essayOpenBtn = e.target.closest('[data-essay-saved-open]');
+        if (essayOpenBtn) {
+          aiEssayOpenSavedWork(essayOpenBtn.getAttribute('data-essay-saved-open'));
+          return;
+        }
+        const essayDelBtn = e.target.closest('[data-essay-saved-delete]');
+        if (essayDelBtn) {
+          aiDeleteSavedEssay(essayDelBtn.getAttribute('data-essay-saved-delete'));
+          return;
+        }
         const speakBtn = e.target.closest('[data-speak]');
         if (speakBtn) { speakZh(speakBtn.getAttribute('data-speak')); return; }
         const saveBtn = e.target.closest('[data-save]');
@@ -5344,9 +5970,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         // Leaving the AI EXAMPLES tab abandons any in-flight batch so a late
         // reply cannot paint into a panel the user has navigated away from.
         if (next !== 'examples' && aiState.examples.status === 'loading') aiExamplesInvalidate();
-        // Leaving ESSAY WRITING abandons any in-flight generate/grade and drops
-        // the session-only task; re-entering starts from a clean panel.
-        if (next !== 'essay') aiEssayInvalidate();
+        // Leaving ESSAY WRITING abandons any in-flight generate/grade, drops the
+        // task/answer/grade AND clears the word selection: re-entering starts
+        // from a clean panel. Only the persisted records in the SAVED ESSAYS
+        // library survive the round trip (that is what `state.savedAiWork`
+        // owns), so no half-finished task can reappear under a new selection.
+        if (next !== 'essay') {
+          aiEssayFlushDraft();
+          aiEssayInvalidate();
+          essaySelectedIds = [];
+        }
         activeStudyMode = next;
         renderSavedView();
       }));
@@ -5446,17 +6079,38 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       if (essayGradeBtn) essayGradeBtn.addEventListener('click', () => { aiGradeEssay(); });
       const essayAnswerEl = document.getElementById('essay-answer');
       if (essayAnswerEl) essayAnswerEl.addEventListener('input', () => {
-        // Typing only toggles GRADE; the answer is never sent until clicked.
+        // Typing only toggles GRADE; the answer is never SENT until clicked.
         // Editing also abandons a pending or applied grade: the score, the
         // mistakes and the reference describe the PREVIOUS answer, and leaving
         // them on screen beside changed text would misattribute them. That path
         // re-renders, which already restores the button's label and state.
         const st = aiState.essay;
-        if (st.gradeStatus !== 'idle') { aiEssayGradeInvalidate(); return; }
-        const btn = document.getElementById('essay-grade-btn');
-        if (!btn) return;
-        btn.disabled = !(st.status === 'ready' && !!st.item &&
-          essayAnswerEl.value.trim() !== '');
+        const droppedGrade = st.gradeStatus !== 'idle';
+        if (droppedGrade) aiEssayGradeInvalidate();
+        if (!droppedGrade) {
+          const btn = document.getElementById('essay-grade-btn');
+          if (btn) {
+            btn.disabled = !(st.status === 'ready' && !!st.item &&
+              essayAnswerEl.value.trim() !== '');
+          }
+        }
+        // Persist the draft answer through the existing debounced state sync:
+        // one timer for all keystrokes, so typing never floods the queue while
+        // still surviving a reload. This runs on BOTH paths: dropping a grade is
+        // itself an edit that must reach disk, and returning early would leave
+        // the stored record holding the graded answer until the next keystroke.
+        if (essayAnswerSaveTimer) {
+          clearTimeout(essayAnswerSaveTimer);
+          essayAnswerSaveTimer = null;
+        }
+        if (st.status === 'ready' && st.savedWorkId) {
+          essayAnswerSaveTimer = setTimeout(function () {
+            essayAnswerSaveTimer = null;
+            if (aiState.essay.savedWorkId === st.savedWorkId) {
+              if (aiEssayPersist()) essaySavedListKey = null;
+            }
+          }, ESSAY_ANSWER_DEBOUNCE_MS);
+        }
       });
       const readerAiBtn = document.getElementById('reader-ai-btn');
       if (readerAiBtn) readerAiBtn.addEventListener('click', () => { aiGeneratePassage(); });
@@ -5469,13 +6123,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       document.getElementById('btn-mark-read').addEventListener('click', () => {
         const story = activeStory();
         if (!story) return;
-        if (story.generated) {
-          // Generated stories are session-only: never written to state.readStoryIds
-          // (which persists and syncs), so their read marker cannot leak.
-          if (!generatedReadIds.has(story.id)) { generatedReadIds.add(story.id); touchStreak(); renderReadingView(); }
-          return;
-        }
-        if (!state.readStoryIds.includes(story.id)) { state.readStoryIds.push(story.id); touchStreak(); saveState(); renderReadingView(); }
+        // Generated readings and static stories share ONE persisted read store:
+        // state.readStoryIds, mirrored through read_stories (0018's delta array
+        // already returns it). There is no side-channel set any more, so a read
+        // marker survives reload and syncs to the other device.
+        if (state.readStoryIds.indexOf(story.id) !== -1) return;
+        state.readStoryIds.push(story.id);
+        touchStreak();
+        saveState();
+        renderReadingView();
       });
 
       document.getElementById('drawer-close-btn').addEventListener('click', closeWordDrawer);
@@ -5666,6 +6322,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         if (!sameSet(s.masteredIds, defaultState.masteredIds)) return true;
         if (!sameSet(s.readStoryIds, defaultState.readStoryIds)) return true;
         if (s.watchedVideoIds.length > 0) return true;
+        if (s.savedAiWork.length > 0) return true;
         if (s.hskLevel !== defaultState.hskLevel) return true;
         if (s.pinyinOn !== defaultState.pinyinOn) return true;
         return false;
@@ -5697,10 +6354,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         aiState.passage.seq += 1;
         aiState.passage.status = 'idle';
         aiState.passage.storyId = null;
-        // Passages were generated from the OUTGOING deck's saved words, so the
-        // incoming scope must not inherit them (or their read markers).
+        // Passages/essays belong to the OUTGOING deck's saved words, so the incoming
+        // scope must never inherit the previous memory list. The persisted
+        // records were already scoped by validateState(nextState), so the list is
+        // rebuilt from the INCOMING scope's savedAiWork only (account isolation).
         GENERATED_STORIES.length = 0;
-        generatedReadIds.clear();
         if (typeof activeStoryId === 'string' && activeStoryId.indexOf('gen_') === 0) {
           activeStoryId = STORIES[0].id;
         }
@@ -5713,6 +6371,20 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         essaySizeChoice = 'small';
         essayWordOptionKey = '';
         aiEssayInvalidate();
+        // Restore the INCOMING scope's own saved work (never the outgoing one).
+        rebuildGeneratedStories();
+        essayOpenWorkId = '';
+        essaySavedListKey = null;
+        // The open generated reading is part of the persisted record, so a reload
+        // or a device switch reopens the same passage instead of story one.
+        activeStoryId = STORIES[0].id;
+        if (state.activeAiWorkId) {
+          const openRec = savedWorkById(state.activeAiWorkId);
+          if (openRec && openRec.kind === 'passage' && !openRec.deletedAt) {
+            const openStory = GENERATED_STORIES.find(function (s) { return s.id === openRec.id; });
+            if (openStory) activeStoryId = openStory.id;
+          }
+        }
         setView(state.activeView || 'dashboard');
         updateHeaderBadges();
         hydrateSavedRemoteWords();
@@ -5833,6 +6505,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               q = client.from('watched_videos').upsert({
                 user_id: userId, video_id: id, watched_at: iso, deleted_at: iso, updated_at: iso
               }, { onConflict: 'user_id,video_id' });
+            } else if (entity === 'saved_ai_work') {
+              // 0018: content is NOT NULL and validated, so the tombstone carries
+              // the last validated content captured at delete time.
+              const w = item.payload || {};
+              q = client.from('saved_ai_work').upsert({
+                user_id: userId, id: id,
+                kind: w.kind, content: w.content,
+                deleted_at: iso, updated_at: iso
+              }, { onConflict: 'user_id,id' });
             } else {
               return Promise.resolve();
             }
@@ -5862,6 +6543,14 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             q = client.from('watched_videos').upsert({
               user_id: userId, video_id: id, watched_at: iso, deleted_at: null, updated_at: iso
             }, { onConflict: 'user_id,video_id' });
+          } else if (entity === 'saved_ai_work') {
+            // 0018: (user_id, id) PK, kind + strict content, deleted_at NULL = live.
+            q = client.from('saved_ai_work').upsert({
+              user_id: userId, id: id,
+              kind: item.payload.kind,
+              content: item.payload.content,
+              deleted_at: null, updated_at: iso
+            }, { onConflict: 'user_id,id' });
           } else {
             return Promise.resolve();
           }
@@ -5934,6 +6623,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           watched: s.watchedVideoIds.slice(),
           custom: s.customWords.map((c) => c.id),
           customDefs: customDefs,
+          // Saved AI work is diffed by id + updatedAt: a replaced record (new
+          // ts) is an upsert, a row that gained deletedAt is a tombstone.
+          work: (s.savedAiWork || []).map((r) => ({
+            id: r.id, kind: r.kind, ts: r.updatedAt || 0, deleted: !!r.deletedAt
+          })),
+          workDefs: (s.savedAiWork || []).reduce((map, r) => {
+            map[r.id] = { kind: r.kind, content: r.content, deletedAt: r.deletedAt || 0 };
+            return map;
+          }, {}),
           pinyin: s.pinyinOn,
           hsk: s.hskLevel,
           view: s.activeView
@@ -6066,6 +6764,39 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           }, now);
         }
 
+        // Saved AI work: a record whose updatedAt advanced (or which is new) is
+        // an upsert; a record that went from live to deleted is a tombstone.
+        // Content is re-validated from the CURRENT state so the queue can never
+        // carry a row 0018 would reject.
+        const prevWork = {};
+        (prev.work || []).forEach((w) => { prevWork[w.id] = w; });
+        const nextWorkById = {};
+        (nextState.savedAiWork || []).forEach((r) => { nextWorkById[r.id] = r; });
+        (next.work || []).forEach((w) => {
+          const before = prevWork[w.id];
+          // Unchanged means BOTH the stamp and the tombstone flag match. The
+          // deleted flag must be part of this comparison: otherwise an
+          // already-tombstoned row looks "changed" on every later saveState and
+          // would re-enqueue the same delete forever.
+          const unchanged = before && before.ts === w.ts && before.deleted === w.deleted;
+          if (unchanged) return;
+          const rec = nextWorkById[w.id];
+          if (!rec) return;
+          // A tombstone needs its last validated content (content is NOT NULL).
+          const def = (next.workDefs && next.workDefs[w.id]) || null;
+          if (!def || !def.content) return;
+          const key = 'saved_ai_work:' + w.id;
+          const ts = nextTs(key);
+          entityTs[key] = ts;
+          if (w.deleted || def.deletedAt) {
+            tombstones[key] = ts;
+            enqueue(key, 'delete', { kind: def.kind, content: def.content }, ts);
+          } else {
+            delete tombstones[key];
+            enqueue(key, 'upsert', { kind: def.kind, content: def.content }, ts);
+          }
+        });
+
         persistEntityTs();
         persistTombstones();
       }
@@ -6078,7 +6809,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return Math.max(localTs, tombTs) > remoteTs;
       }
 
-      function applyRemote(rowsSaved, rowsCustom, rowsRead, rowsWatched, settingsRow, streaksRow) {
+      function applyRemote(rowsSaved, rowsCustom, rowsRead, rowsWatched, rowsWork, settingsRow, streaksRow) {
         let changed = false;
 
         (rowsSaved || []).forEach((row) => {
@@ -6188,17 +6919,53 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           entityTs[key] = ts;
         });
 
+        // Saved AI work: applied under the SAME LWW rule as every other entity.
+        // Rows arrive as get_user_state entries: {id, kind, content, updated_at,
+        // deleted_at}. Content is re-validated by sanitizeSavedWork, so a
+        // malformed row is ignored instead of poisoning the render.
+        (rowsWork || []).forEach((row) => {
+          const key = 'saved_ai_work:' + row.id;
+          if (isStale(key, row.updated_at)) return;
+          const clean = sanitizeSavedWork(row);
+          if (!clean) return;
+          const ts = clean.updatedAt || (Date.parse(row.updated_at) || Date.now());
+          const list = savedWorkAll().slice();
+          let idx = -1;
+          for (let i = 0; i < list.length; i++) { if (list[i].id === clean.id) { idx = i; break; } }
+          const local = idx === -1 ? null : list[idx];
+          const nextRec = { id: clean.id, kind: clean.kind, content: clean.content, updatedAt: ts };
+          if (clean.deletedAt) {
+            entityTs[key] = ts;
+            tombstones[key] = ts;
+            nextRec.deletedAt = clean.deletedAt;
+            // A remote tombstone also drops the local read marker of that item.
+            if (state.readStoryIds.indexOf(clean.id) !== -1) {
+              state.readStoryIds = state.readStoryIds.filter((x) => x !== clean.id);
+              changed = true;
+            }
+          } else {
+            delete tombstones[key];
+            entityTs[key] = ts;
+          }
+          if (!local || local.updatedAt !== nextRec.updatedAt ||
+            !!local.deletedAt !== !!nextRec.deletedAt) {
+            if (idx === -1) list.push(nextRec); else list[idx] = nextRec;
+            state.savedAiWork = list;
+            changed = true;
+          }
+        });
+
         if (settingsRow) {
           const key = 'settings';
-          const remoteTs = Date.parse(settingsRow.updated_at) || 0;
-          if ((entityTs[key] || 0) <= remoteTs) {
+          const settingsTs = Date.parse(settingsRow.updated_at) || 0;
+          if ((entityTs[key] || 0) <= settingsTs) {
             if (typeof settingsRow.pinyin_on === 'boolean' && settingsRow.pinyin_on !== state.pinyinOn) {
               state.pinyinOn = settingsRow.pinyin_on; changed = true;
             }
             if (settingsRow.hsk_level && settingsRow.hsk_level !== state.hskLevel && settingsRow.hsk_level >= 1 && settingsRow.hsk_level <= 6) {
               state.hskLevel = settingsRow.hsk_level; changed = true;
             }
-            entityTs[key] = remoteTs;
+            entityTs[key] = settingsTs;
           }
         }
 
@@ -6214,6 +6981,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         persistEntityTs();
         persistTombstones();
         if (changed) {
+          // Rebuild the derived reading list from the applied records, then keep
+          // the open essay pointing at a record that still exists.
+          rebuildGeneratedStories();
+          if (essayOpenWorkId && !savedWorkById(essayOpenWorkId)) {
+            essayOpenWorkId = '';
+            aiEssayInvalidate();
+          }
           safeWriteStorage(state);
           lastSnap = snapshotOf(state);
           renderDashboard();
@@ -6244,6 +7018,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               doc.custom_words || [],
               doc.read_stories || [],
               doc.watched_videos || [],
+              doc.saved_ai_work || [],
               doc.settings || null,
               doc.streaks || null
             );
@@ -6286,7 +7061,19 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           const key = 'watched_videos:' + id;
           if (!entityTs[key] && !pending[key]) { entityTs[key] = now; enqueue(key, 'upsert', null, now); }
         });
+        savedWorkAll().forEach((rec) => {
+          const key = 'saved_ai_work:' + rec.id;
+          if (entityTs[key] || pending[key]) return;
+          entityTs[key] = now;
+          if (rec.deletedAt) {
+            tombstones[key] = now;
+            enqueue(key, 'delete', { kind: rec.kind, content: rec.content }, now);
+          } else {
+            enqueue(key, 'upsert', { kind: rec.kind, content: rec.content }, now);
+          }
+        });
         persistEntityTs();
+        persistTombstones();
       }
 
       function claimLocalState(sourceState) {
@@ -6339,11 +7126,24 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         });
         state.readStoryIds.forEach((id) => { entityTs['read_stories:' + id] = now; enqueue('read_stories:' + id, 'upsert', null, now); });
         state.watchedVideoIds.forEach((id) => { entityTs['watched_videos:' + id] = now; enqueue('watched_videos:' + id, 'upsert', null, now); });
+        // Anonymous generated passages/essays are claimed too: the claim is the
+        // ONE transfer that moves local-only work into the first signed-in
+        // account, and it must carry the saved records verbatim.
+        savedWorkAll().forEach((rec) => {
+          entityTs['saved_ai_work:' + rec.id] = now;
+          if (rec.deletedAt) {
+            tombstones['saved_ai_work:' + rec.id] = now;
+            enqueue('saved_ai_work:' + rec.id, 'delete', { kind: rec.kind, content: rec.content }, now);
+          } else {
+            enqueue('saved_ai_work:' + rec.id, 'upsert', { kind: rec.kind, content: rec.content }, now);
+          }
+        });
         entityTs['settings'] = now;
         enqueue('settings', 'upsert', {
           hsk_level: state.hskLevel || 1, pinyin_on: !!state.pinyinOn, active_view: state.activeView || 'dashboard'
         }, now);
         persistEntityTs();
+        persistTombstones();
         writeJson(userKey('kiroshi_claimed'), true);
         // The anonymous deck has been transferred; do not keep showing it in the
         // signed-out UI, and never let it be claimed by another account.
@@ -6717,6 +7517,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       // 桌子/remote words on the very first render.
       loadSavedRemoteCache();
       rebuildDictionary();
+      // Anonymous boot does not run activateState(), so the generated-reading
+      // list must be derived from the anonymous scope's savedAiWork here — a
+      // reload while signed out still restores locally-authored passages.
+      rebuildGeneratedStories();
+      const anonOpen = state.activeAiWorkId ? savedWorkById(state.activeAiWorkId) : null;
+      if (anonOpen && anonOpen.kind === 'passage' && !anonOpen.deletedAt) {
+        const anonStory = GENERATED_STORIES.find(function (s) { return s.id === anonOpen.id; });
+        if (anonStory) activeStoryId = anonStory.id;
+      }
       setView(state.activeView || 'dashboard');
       updateHeaderBadges();
       // Anonymous boot does not run activateState(), so hydrate any cached

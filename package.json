@@ -11,6 +11,8 @@
     "test:ai-runtime": "node tests/verify-ai-runtime.mjs",
     "test:phase3-browser": "node tests/verify-phase3-browser.mjs",
     "test:phase4-browser": "node tests/verify-phase4-browser.mjs",
+    "test:phase5-contract": "node tests/verify-phase5-contract.mjs",
+    "test:phase5-live": "node tests/verify-phase5-live.mjs",
     "test:phase3-live": "node tests/verify-phase3-live.mjs"
   },
   "devDependencies": {

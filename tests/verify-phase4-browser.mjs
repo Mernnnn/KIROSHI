@@ -122,6 +122,8 @@ function supabaseStub(session) {
   const sessionJson = JSON.stringify(session || null);
   return `
 let TEST_SESSION = ${sessionJson};
+// Recorded writes so queue behaviour is observable from the test process.
+window.__testWrites = [];
 export function createClient(url, key, opts) {
   async function rpc(name, params) {
     try {
@@ -169,9 +171,22 @@ export function createClient(url, key, opts) {
       signUp: function () { return Promise.resolve({ data: { session: null }, error: null }); },
       signInWithPassword: function () { return Promise.resolve({ data: { session: null }, error: null }); }
     },
-    from: function () {
+    from: function (table) {
       return {
-        upsert: function () { return Promise.resolve({ data: null, error: null }); },
+        upsert: function (row, options) {
+          // Record every upsert (table + row + conflict target) so a test can
+          // assert the queue actually mirrored saved_ai_work, not just that the
+          // page did not throw.
+          try {
+            window.__testWrites.push({
+              table: table,
+              row: row,
+              onConflict: (options && options.onConflict) || '',
+              at: Date.now()
+            });
+          } catch (e) {}
+          return Promise.resolve({ data: null, error: null });
+        },
         select: function () {
           return { eq: function () { return Promise.resolve({ data: [], error: null }); } };
         }
@@ -655,7 +670,15 @@ const essayUi = (page) => page.evaluate(() => {
     mistakes: text('essay-mistakes'),
     feedback: text('essay-feedback'),
     referenceText: text('essay-reference'),
-    bodyText: panel ? panel.textContent : ''
+    bodyText: panel ? panel.textContent : '',
+    // Phase 5: the persisted-essay library inside the same tab.
+    savedCount: (text('essay-saved-status') || '').trim(),
+    savedRows: Array.from(document.querySelectorAll('#essay-saved-list [data-essay-saved-row]'))
+      .map((r) => r.getAttribute('data-essay-saved-row')),
+    savedText: text('essay-saved-list'),
+    openPressed: Array.from(document.querySelectorAll('#essay-saved-list [data-essay-saved-open]'))
+      .filter((b) => b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.getAttribute('data-essay-saved-open'))
   };
 });
 
@@ -1693,18 +1716,41 @@ try {
       swapUi.direction === 'en-zh' && swapUi.size === 'small',
       JSON.stringify({ state: afterSwap.essay, sel: swapUi.selected, dir: swapUi.direction }));
 
-    // B3-9: generated essays never persist across a reload.
+    // B3-9: Phase 5 replaces the session-only rule. Re-entering the tab still
+    // starts with an EMPTY panel (no auto-open), but a generated essay is now
+    // PERSISTED into the active scope's state and listed in the SAVED ESSAYS
+    // library. (Reload restoration is asserted in section G, against a harness
+    // whose session survives the reload; section B3 swapped to a second account
+    // above, and this stub resets to an anonymous session on reload.)
     mode.delay = 0;
     await clickEssayWord(page, 'w1');
     await clickEssayWord(page, 'w2');
     await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
-    await reboot(page);
+    const persistedEssay = await page.evaluate(() => {
+      const st = window.__kiroshiAI.getState();
+      return {
+        essays: st.savedAiWork.filter((r) => r.kind === 'essay' && !r.deleted).map((r) => r.id),
+        ids: st.savedWorkIds.slice(),
+        gradedFlags: st.savedAiWork.filter((r) => r.kind === 'essay').map((r) => !!r.graded)
+      };
+    });
+    const essayLib = await essayUi(page);
+    check('B3-9 a generated essay is persisted in state and listed in the library',
+      persistedEssay.essays.length >= 1 &&
+      persistedEssay.essays.every((id) => persistedEssay.ids.indexOf(id) !== -1) &&
+      essayLib.savedRows.length === persistedEssay.essays.length &&
+      persistedEssay.essays.every((id) => essayLib.savedRows.indexOf(id) !== -1),
+      JSON.stringify({ essays: persistedEssay.essays, rows: essayLib.savedRows }));
+
+    // Leaving and re-entering the tab starts clean but keeps the library.
+    await page.locator('.study-tab[data-study-mode="audio"]').click();
+    await wait(120);
     await openSavedTab(page, 'essay');
-    const afterReload = await essayUi(page);
-    check('B3-9 a generated essay never survives a reload',
-      afterReload.taskVisible === false && afterReload.selected.length === 0 &&
-      afterReload.sourceText === '',
-      JSON.stringify({ task: afterReload.taskVisible, sel: afterReload.selected }));
+    const reentered = await essayUi(page);
+    check('B3-9b leaving the essay tab clears the panel but keeps the saved library',
+      reentered.taskVisible === false && reentered.selected.length === 0 &&
+      reentered.savedRows.length === persistedEssay.essays.length,
+      JSON.stringify({ task: reentered.taskVisible, rows: reentered.savedRows }));
 
     check('B3-10 no page errors in the zh-en/stale section', h.errors.length === 0, h.errors.join(' | '));
     await h.ctx.close();
@@ -1934,11 +1980,19 @@ try {
 
     // C10: mark-read a generated story, then delete it -> entry and marker gone,
     // a remaining story is selected, and static stories survive.
+    // Phase 5: the id is a stable gen_<uuid> minted at generation, so the
+    // marker is checked against the ACTIVE story id rather than a session
+    // sequence number.
+    const bigStoryId = bigState.passage.storyId;
+    check('C10a generated passage id is a stable gen_ UUID',
+      typeof bigStoryId === 'string' && bigStoryId.indexOf('gen_') === 0 &&
+      bigStoryId.length === 40, String(bigStoryId));
+
     await page.locator('#btn-mark-read').click();
     await wait(150);
     const markedIds = (await aiState(page)).generatedReadIds;
     check('C10 mark-read records the generated story read marker',
-      markedIds.indexOf('gen_2') !== -1, JSON.stringify(markedIds));
+      markedIds.indexOf(bigStoryId) !== -1, JSON.stringify({ markedIds, bigStoryId }));
 
     await page.locator('#reader-delete-btn').click();
     await wait(200);
@@ -1957,7 +2011,7 @@ try {
       afterDelete.staticTitles.every((t) => afterDelete.list.join('|').indexOf(t) !== -1),
       JSON.stringify(afterDelete.list));
     check('C12 delete drops the generated read marker and selects a remaining story',
-      afterDelete.generatedReadIds.indexOf('gen_2') === -1 &&
+      afterDelete.generatedReadIds.indexOf(bigStoryId) === -1 &&
       afterDelete.state.generatedCount === 1 &&
       afterDelete.state.deletedCount === 1 &&
       afterDelete.list.some((l) => l.indexOf(afterDelete.title) !== -1) &&
@@ -1993,17 +2047,24 @@ try {
       afterLastDelete.body.trim().length > 0,
       JSON.stringify({ title: afterLastDelete.title, list: afterLastDelete.list, state: afterLastDelete.state }));
 
-    // C15: generated stories never persist.
+    // C15: Phase 5 replaced the session-only rule. Generated passages are now
+    // persisted per state scope, so an ANONYMOUS reload restores nothing that
+    // was deleted (both records carry tombstones) and generation still requires
+    // an explicit click. This is the anon half of the persistence contract; the
+    // signed-in restore path is covered in section G.
     await reboot(page);
     await openReading(page);
     const afterReload = await page.evaluate(() => ({
       list: document.getElementById('reading-story-list').textContent,
-      generatedCount: window.__kiroshiAI.getState().passage.generatedCount
+      generatedCount: window.__kiroshiAI.getState().passage.generatedCount,
+      storyTitles: window.__kiroshiAI.getState().passage.generatedIds.length,
+      staticTitle: document.getElementById('reader-title').textContent
     }));
-    check('C15 generated passages never survive a reload',
-      afterReload.generatedCount === 0 &&
+    check('C15 deleted generated passages do not resurrect after a reload',
+      afterReload.generatedCount === 0 && afterReload.storyTitles === 0 &&
       afterReload.list.indexOf(PASSAGE_AVERAGE_ITEM.title) === -1 &&
-      afterReload.list.indexOf(PASSAGE_BIG_ITEM.title) === -1,
+      afterReload.list.indexOf(PASSAGE_BIG_ITEM.title) === -1 &&
+      afterReload.staticTitle === '北京的早晨',
       JSON.stringify(afterReload));
 
     check('C16 no page errors in the reading section', h.errors.length === 0, h.errors.join(' | '));
@@ -2364,6 +2425,387 @@ try {
 
       check('F18 [' + vp.name + '] no page errors in the layout section',
         h.errors.length === 0, h.errors.join(' | '));
+      await h.ctx.close();
+    }
+  }
+
+  // =========================================================================
+  // H. PHASE 5 PERSISTENCE: saved_ai_work is the source of truth for generated
+  //    readings and essays. Covers stable gen_ ids across a reload, the queue's
+  //    upsert/tombstone rows, read markers riding read_stories, essay
+  //    answer+grade restore, the multi-item library, account isolation and
+  //    malformed rows being dropped before they can render.
+  // =========================================================================
+  {
+    const aiOk = (body) => {
+      if (!body) return { status: 200, body: { ok: false, error: 'generation_failed' } };
+      if (body.task === 'passage') {
+        const size = body.size || 'small';
+        const item = Object.assign({}, passageFixture(size), { used_word_ids: ['w2', 'w1'] });
+        return { status: 200, body: { ok: true, cached: false, item } };
+      }
+      if (body.task === 'essay_generate') {
+        return {
+          status: 200,
+          body: { ok: true, item: essayFixture(body.direction === 'zh-en' ? 'zh-en' : 'en-zh') }
+        };
+      }
+      if (body.task === 'essay_grade') {
+        return { status: 200, body: { ok: true, item: ESSAY_GRADE_ITEM } };
+      }
+      return { status: 200, body: { ok: false, error: 'generation_failed' } };
+    };
+    const savedWorkWrites = (page) => page.evaluate(() =>
+      (window.__testWrites || []).filter((w) => w.table === 'saved_ai_work'));
+    const readWrites = (page) => page.evaluate(() =>
+      (window.__testWrites || []).filter((w) => w.table === 'read_stories'));
+    const flushNow = (page) => page.evaluate(() => window.__kiroshiSync.flush());
+
+    // ---- H1-H6: a signed-in passage persists, syncs and restores ----
+    {
+      const h = await makeHarness('H-passage', { session: SIGNED_IN_SESSION, aiHandler: aiOk });
+      const { page } = h;
+      await openReading(page);
+      await clickGenerate(page, '#reader-ai-btn', 'passage', 'ready');
+
+      const afterGen = await page.evaluate(() => {
+        const st = window.__kiroshiAI.getState();
+        return {
+          ids: st.passage.generatedIds.slice(),
+          records: st.savedAiWork.filter((r) => r.kind === 'passage').map((r) => ({
+            id: r.id, deleted: r.deleted, read: r.read, size: r.size
+          }))
+        };
+      });
+      check('H1 generation persists exactly one passage record with a stable gen_ id',
+        afterGen.records.length === 1 &&
+        afterGen.ids.length === 1 &&
+        afterGen.records[0].id === afterGen.ids[0] &&
+        afterGen.records[0].id.indexOf('gen_') === 0 &&
+        afterGen.records[0].id.length === 40 &&
+        afterGen.records[0].deleted === false,
+        JSON.stringify(afterGen));
+
+      await flushNow(page);
+      const genWrites = await savedWorkWrites(page);
+      const upsertRow = genWrites.filter((w) => w.row && w.row.deleted_at === null).pop();
+      check('H2 the queue upserts saved_ai_work with the 0018 columns and PK target',
+        !!upsertRow && upsertRow.onConflict === 'user_id,id' &&
+        upsertRow.row.kind === 'passage' &&
+        upsertRow.row.user_id === SIGNED_IN_SESSION.user.id &&
+        upsertRow.row.id === afterGen.records[0].id &&
+        Object.keys(upsertRow.row.content).sort().join(',') ===
+          'en,hanzi,pinyin_lines,size,title,used_word_ids' &&
+        upsertRow.row.content.size === 'small' &&
+        Array.isArray(upsertRow.row.content.pinyin_lines),
+        JSON.stringify(upsertRow && { kind: upsertRow.row.kind, keys: Object.keys(upsertRow.row.content) }));
+
+      // Read marker: one shared store (read_stories), no side-channel set.
+      await page.locator('#btn-mark-read').click();
+      await wait(120);
+      await flushNow(page);
+      const storyId = afterGen.records[0].id;
+      const markerWrites = await readWrites(page);
+      const markerRow = markerWrites.filter((w) => w.row && w.row.story_id === storyId).pop();
+      const readState = await aiState(page);
+      check('H3 a generated reading\'s read marker syncs through read_stories',
+        !!markerRow && markerRow.onConflict === 'user_id,story_id' &&
+        markerRow.row.deleted_at === null &&
+        readState.generatedReadIds.indexOf(storyId) !== -1,
+        JSON.stringify({ row: markerRow && markerRow.row.story_id, ids: readState.generatedReadIds }));
+
+      // Reload: same id, same title, still read.
+      await reboot(page);
+      await openReading(page);
+      const afterReload = await page.evaluate(() => ({
+        ids: window.__kiroshiAI.getState().passage.generatedIds.slice(),
+        count: window.__kiroshiAI.getState().passage.generatedCount,
+        list: document.getElementById('reading-story-list').textContent,
+        title: document.getElementById('reader-title').textContent,
+        markLabel: document.getElementById('btn-mark-read').textContent,
+        deleteHidden: document.getElementById('reader-delete-btn').classList.contains('hidden')
+      }));
+      check('H4 a signed-in generated passage reloads with the SAME id, title and read state',
+        afterReload.count === 1 && afterReload.ids.length === 1 &&
+        afterReload.ids[0] === storyId &&
+        afterReload.title === PASSAGE_ITEM.title &&
+        afterReload.list.indexOf(PASSAGE_ITEM.title) !== -1 &&
+        /COMPLETED/.test(afterReload.markLabel) &&
+        afterReload.deleteHidden === false,
+        JSON.stringify(afterReload));
+
+      // Delete -> tombstone row, then no resurrection after a reload.
+      await page.locator('#reader-delete-btn').click();
+      await wait(150);
+      await flushNow(page);
+      const tombWrites = await savedWorkWrites(page);
+      const tombRow = tombWrites.filter((w) => w.row && w.row.id === storyId &&
+        w.row.deleted_at !== null).pop();
+      check('H5 deleting a generated passage writes a saved_ai_work tombstone',
+        !!tombRow && tombRow.onConflict === 'user_id,id' &&
+        tombRow.row.kind === 'passage' &&
+        !!tombRow.row.content && typeof tombRow.row.content.hanzi === 'string',
+        JSON.stringify(tombRow && { id: tombRow.row.id, deleted: tombRow.row.deleted_at }));
+
+      await reboot(page);
+      await openReading(page);
+      const afterDeleteReload = await page.evaluate(() => ({
+        count: window.__kiroshiAI.getState().passage.generatedCount,
+        list: document.getElementById('reading-story-list').textContent,
+        title: document.getElementById('reader-title').textContent
+      }));
+      check('H6 a deleted passage never resurrects after a reload',
+        afterDeleteReload.count === 0 &&
+        afterDeleteReload.list.indexOf(PASSAGE_ITEM.title) === -1 &&
+        afterDeleteReload.title === '北京的早晨',
+        JSON.stringify(afterDeleteReload));
+
+      check('H7 no page errors in the passage persistence case', h.errors.length === 0, h.errors.join(' | '));
+      await h.ctx.close();
+    }
+
+    // ---- H8-H14: essay task/answer/grade persist, and the library restores it ----
+    {
+      const h = await makeHarness('H-essay', { session: SIGNED_IN_SESSION, aiHandler: aiOk });
+      const { page } = h;
+      await openSavedTab(page, 'essay');
+      const emptyLib = await essayUi(page);
+      check('H8 the essay library starts empty with an explicit message',
+        emptyLib.savedRows.length === 0 && /0 SAVED/.test(emptyLib.savedCount) &&
+        /NO SAVED ESSAYS/.test(emptyLib.savedText),
+        JSON.stringify({ count: emptyLib.savedCount, text: emptyLib.savedText }));
+
+      await clickEssayWord(page, 'w1');
+      await clickEssayWord(page, 'w2');
+      await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+      const afterGen = await page.evaluate(() => {
+        const st = window.__kiroshiAI.getState();
+        const essays = st.savedAiWork.filter((r) => r.kind === 'essay' && !r.deleted);
+        return { ids: essays.map((r) => r.id), answers: essays.map((r) => r.answered), graded: essays.map((r) => r.graded) };
+      });
+      const libAfterGen = await essayUi(page);
+      check('H9 generation persists one essay record and lists it in the library',
+        afterGen.ids.length === 1 && afterGen.answers[0] === false &&
+        afterGen.graded[0] === false &&
+        libAfterGen.savedRows.length === 1 && libAfterGen.savedRows[0] === afterGen.ids[0] &&
+        /1 SAVED/.test(libAfterGen.savedCount),
+        JSON.stringify({ ids: afterGen.ids, rows: libAfterGen.savedRows }));
+
+      // Typing persists through the debounce (no explicit save button exists).
+      await page.locator('#essay-answer').fill('My friend and I went to the park early.');
+      await wait(900);
+      const afterTyping = await page.evaluate(() => {
+        const st = window.__kiroshiAI.getState();
+        return st.savedAiWork.filter((r) => r.kind === 'essay' && !r.deleted)
+          .map((r) => ({ answered: r.answered, graded: r.graded }));
+      });
+      check('H10 a debounced answer edit persists without a save button',
+        afterTyping.length === 1 && afterTyping[0].answered === true &&
+        afterTyping[0].graded === false,
+        JSON.stringify(afterTyping));
+
+      await clickGenerate(page, '#essay-grade-btn', 'essay_grade', 'ready');
+      await flushNow(page);
+      const essayId = afterGen.ids[0];
+      const essayWrites = await savedWorkWrites(page);
+      const gradedWrite = essayWrites.filter((w) => w.row && w.row.id === essayId &&
+        w.row.deleted_at === null && w.row.content && w.row.content.grade).pop();
+      check('H11 a successful grade is written into the saved essay content',
+        !!gradedWrite &&
+        gradedWrite.row.content.grade.score === ESSAY_GRADE_ITEM.score &&
+        gradedWrite.row.content.grade.mistakes.length === ESSAY_GRADE_ITEM.mistakes.length &&
+        gradedWrite.row.content.answer.indexOf('My friend and I') === 0 &&
+        gradedWrite.row.content.words.length === 2,
+        JSON.stringify(gradedWrite && gradedWrite.row.content && {
+          score: gradedWrite.row.content.grade && gradedWrite.row.content.grade.score,
+          words: gradedWrite.row.content.words
+        }));
+
+      // Reload: the panel is clean, the library still holds the essay, and
+      // OPEN restores task + answer + grade.
+      await reboot(page);
+      await openSavedTab(page, 'essay');
+      const afterReload = await essayUi(page);
+      check('H12 the persisted essay survives a reload in the library, panel clean',
+        afterReload.taskVisible === false &&
+        afterReload.savedRows.length === 1 && afterReload.savedRows[0] === essayId,
+        JSON.stringify({ task: afterReload.taskVisible, rows: afterReload.savedRows }));
+
+      await page.locator('[data-essay-saved-open="' + essayId + '"]').click();
+      await wait(150);
+      const reopened = await essayUi(page);
+      check('H13 OPEN restores the task, the answer, the grade and the marked row',
+        reopened.taskVisible === true &&
+        reopened.sourceText === ESSAY_EN_SOURCE &&
+        reopened.answer.indexOf('My friend and I went to the park') === 0 &&
+        /78/.test(reopened.score) &&
+        reopened.openPressed.length === 1 && reopened.openPressed[0] === essayId &&
+        reopened.selected.length === 2,
+        JSON.stringify({ task: reopened.taskVisible, answer: reopened.answer.slice(0, 24), score: reopened.score }));
+
+      // Multiple items: a second essay must not overwrite the first.
+      await page.locator('#essay-answer').fill('');
+      await page.locator('.study-tab[data-study-mode="bank"]').click();
+      await openSavedTab(page, 'essay');
+      await clickEssayWord(page, 'w5');
+      await clickEssayWord(page, 'w9');
+      await clickGenerate(page, '#essay-generate-btn', 'essay', 'ready');
+      const twoLib = await essayUi(page);
+      const twoState = await page.evaluate(() =>
+        window.__kiroshiAI.getState().savedAiWork
+          .filter((r) => r.kind === 'essay' && !r.deleted).map((r) => r.id));
+      check('H14 a second essay is added alongside the first, not over it',
+        twoState.length === 2 && twoState.indexOf(essayId) !== -1 &&
+        twoLib.savedRows.length === 2 &&
+        twoLib.savedRows.every((id) => twoState.indexOf(id) !== -1),
+        JSON.stringify({ ids: twoState, rows: twoLib.savedRows }));
+
+      // Delete one through the library, then confirm the other remains.
+      await page.locator('[data-essay-saved-delete="' + essayId + '"]').click();
+      await wait(150);
+      await flushNow(page);
+      const delTomb = await page.evaluate(() => {
+        const st = window.__kiroshiAI.getState();
+        return st.savedAiWork.filter((r) => r.kind === 'essay')
+          .map((r) => ({ id: r.id, deleted: r.deleted }));
+      });
+      const remainingLib = await essayUi(page);
+      const tombWriteEssay = (await savedWorkWrites(page))
+        .filter((w) => w.row && w.row.id === essayId && w.row.deleted_at !== null).pop();
+      check('H15 deleting one saved essay tombstones it and keeps the other',
+        delTomb.filter((r) => !r.deleted).length === 1 &&
+        delTomb.some((r) => r.id === essayId && r.deleted === true) &&
+        remainingLib.savedRows.length === 1 &&
+        remainingLib.savedRows.indexOf(essayId) === -1 && !!tombWriteEssay,
+        JSON.stringify({ state: delTomb, rows: remainingLib.savedRows }));
+
+      check('H16 no page errors in the essay persistence case', h.errors.length === 0, h.errors.join(' | '));
+      await h.ctx.close();
+    }
+
+    // ---- H17-H20: account isolation ----
+    {
+      const h = await makeHarness('H-accounts', { session: SIGNED_IN_SESSION, aiHandler: aiOk });
+      const { page } = h;
+      await openReading(page);
+      await clickGenerate(page, '#reader-ai-btn', 'passage', 'ready');
+      const aIds = await page.evaluate(() => window.__kiroshiAI.getState().savedWorkIds.slice());
+      check('H17 account A sees its own generated passage',
+        aIds.length === 1 && aIds[0].indexOf('gen_') === 0, JSON.stringify(aIds));
+
+      // Swap to a second account: nothing of A's may leak.
+      await page.evaluate(() => window.__testAuthEmit('SIGNED_IN', {
+        access_token: 'eyJhbGciOiJIUzI1NiJ9.phase5.b-account',
+        user: { id: 'user-phase5-b', email: 'phase5b@example.com' }
+      }));
+      await wait(250);
+      const bIds = await page.evaluate(() => window.__kiroshiAI.getState().savedWorkIds.slice());
+      const bPassages = await page.evaluate(() => window.__kiroshiAI.getState().passage.generatedCount);
+      check('H18 a second account inherits none of the first account\'s saved work',
+        bIds.length === 0 && bPassages === 0, JSON.stringify({ ids: bIds, passages: bPassages }));
+
+      // Swap back: A's cache is restored, still with the original id.
+      await page.evaluate((s) => window.__testAuthEmit('SIGNED_IN', s), SIGNED_IN_SESSION);
+      await wait(250);
+      const backIds = await page.evaluate(() => window.__kiroshiAI.getState().savedWorkIds.slice());
+      check('H19 switching back restores the first account\'s own saved work',
+        backIds.length === 1 && backIds[0] === aIds[0], JSON.stringify(backIds));
+
+      check('H20 no page errors in the account isolation case', h.errors.length === 0, h.errors.join(' | '));
+      await h.ctx.close();
+    }
+
+    // ---- H21-H23: malformed persisted rows are rejected, not rendered ----
+    {
+      const validPassage = {
+        id: 'gen_valid0000-0000-4000-8000-000000000001',
+        kind: 'passage',
+        content: {
+          title: PASSAGE_ITEM.title,
+          hanzi: PASSAGE_ITEM.hanzi,
+          pinyin_lines: PASSAGE_ITEM.pinyin_lines,
+          en: PASSAGE_ITEM.en,
+          size: 'small',
+          used_word_ids: ['w1', 'w2']
+        },
+        updatedAt: Date.now()
+      };
+      const h = await makeHarness('H-malformed', {
+        session: SIGNED_IN_SESSION,
+        aiHandler: aiOk,
+        state: {
+          activeView: 'reading',
+          savedIds: SAVED_DEFAULT.slice(),
+          masteredIds: ['w1', 'w2'],
+          readStoryIds: ['s1'],
+          watchedVideoIds: [],
+          customWords: [],
+          streak: 1,
+          lastActiveDate: '',
+          pinyinOn: true,
+          hskLevel: 1,
+          savedAiWork: [
+            validPassage,
+            // unknown extra key -> whole record dropped
+            {
+              id: 'gen_bad00001', kind: 'passage', updatedAt: Date.now(),
+              content: Object.assign({}, validPassage.content, { secret: 'nope' })
+            },
+            // wrong kind
+            { id: 'gen_bad00002', kind: 'video', content: {}, updatedAt: Date.now() },
+            // out-of-band size
+            {
+              id: 'gen_bad00003', kind: 'passage', updatedAt: Date.now(),
+              content: Object.assign({}, validPassage.content, { size: 'huge' })
+            },
+            // essay with a malformed grade (score out of range)
+            {
+              id: 'gen_bad00004', kind: 'essay', updatedAt: Date.now(),
+              content: {
+                source: ESSAY_EN_SOURCE, reference: ESSAY_ZH_REFERENCE,
+                direction: 'en-zh', size: 'small', words: ['w1', 'w2'], answer: '',
+                grade: { score: 140, mistakes: [], feedback: 'bad' }
+              }
+            },
+            // not an object at all
+            'nope',
+            null
+          ]
+        }
+      });
+      const { page } = h;
+      await openReading(page);
+      const malformed = await page.evaluate(() => {
+        const st = window.__kiroshiAI.getState();
+        return {
+          ids: st.savedWorkIds.slice(),
+          records: st.savedAiWork.map((r) => r.id),
+          count: st.passage.generatedCount,
+          list: document.getElementById('reading-story-list').textContent
+        };
+      });
+      check('H21 exactly one well-formed record survives a malformed savedAiWork list',
+        malformed.ids.length === 1 && malformed.ids[0] === validPassage.id &&
+        malformed.records.length === 1 && malformed.count === 1,
+        JSON.stringify({ ids: malformed.ids, records: malformed.records }));
+
+      check('H22 the malformed rows never reach the rendered story list',
+        malformed.list.indexOf(PASSAGE_ITEM.title) !== -1 &&
+        malformed.list.indexOf('gen_bad') === -1,
+        JSON.stringify({ list: malformed.list.slice(0, 120) }));
+
+      // The sanitized state must also be what gets persisted back.
+      const storedIds = await page.evaluate(() => {
+        const raw = JSON.parse(localStorage.getItem(
+          'kiroshi_zh_dashboard_v2_u_' + 'user-phase4') || 'null');
+        return raw && Array.isArray(raw.savedAiWork)
+          ? raw.savedAiWork.map((r) => r && r.id) : null;
+      });
+      check('H23 a malformed row can never be re-persisted from validated state',
+        storedIds === null || storedIds.every((id) => id === validPassage.id),
+        JSON.stringify(storedIds));
+
+      check('H24 no page errors in the malformed-row case', h.errors.length === 0, h.errors.join(' | '));
       await h.ctx.close();
     }
   }
