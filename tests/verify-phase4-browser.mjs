@@ -9,6 +9,7 @@
 //     grades, malformed items, cap/failure envelopes and delayed responses for
 //     stale tests.
 //   * tailwind CDN              -> only the `.hidden` utility is needed.
+//   * youtube.com/iframe_api    -> aborted, so the VIDEOS warm-up stays offline.
 //
 // Everything below is executable: no generation on load or on tab entry, the
 // third ESSAY WRITING tab in tab order, saved-word + sentence-count selectors,
@@ -18,6 +19,9 @@
 // with no pregrade answer leak, grading with strict mirror validation, reading
 // size + saved-word context, used_word_ids display, generated-passage deletion,
 // and stale safety across word/count/tab/size/selection/deletion changes.
+//
+// The M section at the end covers the phone chrome only (view nav + study tab
+// strip at 320/390/768) so a cramped nav or a broken tab grid fails the suite.
 //
 //   node tests/verify-phase4-browser.mjs
 //
@@ -2457,8 +2461,9 @@ try {
   // M. MOBILE CHROME: the two dense strips are the only chrome on a phone, so
   //    at 320/390/768 the document must not scroll sideways, the five views
   //    must stay one reachable row of >=44px targets with a consistent gap,
-  //    and the five study modes must form a clean 2-column grid whose labels
-  //    all fit inside their own cell and whose fifth cell closes the grid.
+  //    and the five study modes must lay out cleanly (2-column grid below
+  //    640px, one row above) with no overlap, no blank trailing cell, and all
+  //    five labels intact and clickable.
   // =========================================================================
   {
     const NAV_VIEWS = ['dashboard', 'dictionary', 'saved', 'reading', 'videos'];
@@ -2467,16 +2472,38 @@ try {
 
     for (const width of [320, 390, 768]) {
       const label = 'M[' + width + ']';
-      const h = await makeHarness('M-' + width, { viewport: { width, height: 844 } });
+      // Signed in: an anonymous session shows the account gate and makes
+      // #app-root inert, so the nav tabs would not be clickable at all.
+      const h = await makeHarness('M-' + width, {
+        session: SIGNED_IN_SESSION,
+        viewport: { width, height: 844 }
+      });
       const { page } = h;
 
       // -- no horizontal document overflow --
-      const doc = await page.evaluate(() => ({
-        docScroll: document.documentElement.scrollWidth,
-        docClient: document.documentElement.clientWidth,
-        bodyScroll: document.body.scrollWidth,
-        inner: window.innerWidth
-      }));
+      const doc = await page.evaluate(() => {
+        const root = document.documentElement;
+        const offenders = [];
+        if (root.scrollWidth > root.clientWidth + 1) {
+          // Name the culprits so a failure points at real layout, not a number.
+          document.querySelectorAll('body *').forEach((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 && r.height === 0) return;
+            if (r.right > root.clientWidth + 1) {
+              offenders.push((el.id ? '#' + el.id : el.tagName.toLowerCase()) +
+                ':' + Math.round(r.left) + '-' + Math.round(r.right));
+            }
+          });
+        }
+        return {
+          docScroll: root.scrollWidth,
+          docClient: root.clientWidth,
+          bodyScroll: document.body.scrollWidth,
+          inner: window.innerWidth,
+          offenders: offenders.slice(0, 6),
+          offenderCount: offenders.length
+        };
+      });
       check(label + ' the document does not scroll sideways',
         doc.docScroll <= doc.docClient + 1 &&
         doc.bodyScroll <= doc.docClient + 1 &&
@@ -2512,8 +2539,6 @@ try {
           rows: Array.from(new Set(boxes.map((b) => b.top))).length,
           overflowX: cs.overflowX,
           scrollW: scroller.scrollWidth,
-          clientW: scroller.clientWidth,
-          scrollLeft: scroller.scrollLeft,
           rect: { left: cr.left, right: cr.right, w: Math.round(cr.width) }
         };
       });
@@ -2521,8 +2546,8 @@ try {
       // while the detail string is being built.
       const navOk = nav.missing !== true;
       const navSafe = navOk ? nav : {
-        count: 0, boxes: [], gaps: [], rows: 0, overflowX: '', scrollW: 0,
-        clientW: 0, scrollLeft: 0, rect: { left: 0, right: 0, w: 0 }
+        count: 0, boxes: [], gaps: [], rows: 0, overflowX: '',
+        scrollW: 0, rect: { left: 0, right: 0, w: 0 }
       };
       check(label + ' all five view tabs sit on one row inside a scroller',
         navOk && navSafe.count === 5 && navSafe.rows === 1,
@@ -2629,8 +2654,6 @@ try {
         return {
           container: { left: Math.round(cr.left), right: Math.round(cr.right), w: Math.round(cr.width) },
           display: cs.display,
-          borderTop: cs.borderTopWidth,
-          borderLeft: cs.borderLeftWidth,
           cells,
           overlaps,
           outside,
@@ -2682,11 +2705,11 @@ try {
         savedDoc.bodyScroll <= savedDoc.docClient + 1,
         JSON.stringify(savedDoc));
       check(label + ' study tabs never overlap each other',
-        studyCells.length === 5 && study.overlaps.length === 0,
-        JSON.stringify({ overlaps: study.overlaps }));
+        studyCells.length === 5 && overlapsSafe.length === 0,
+        JSON.stringify({ overlaps: overlapsSafe }));
       if (isGrid) {
         check(label + ' every study cell stays inside the strip',
-          study.outside.length === 0, JSON.stringify({ outside: study.outside }));
+          outsideSafe.length === 0, JSON.stringify({ outside: outsideSafe }));
       }
       check(label + ' every study tab is a usable >=44px target',
         studyCells.length === 5 && studyCells.every((c) => c.h >= 44 && c.w >= 44),

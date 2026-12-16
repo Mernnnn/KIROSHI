@@ -154,13 +154,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       height: 100%;
       border: 0;
     }
-    /* Mobile chrome. Phones get one horizontally scrollable view nav and a
-       2-column study-tab grid instead of the wrapping rows that left the five
-       views crammed together and the five study tabs with broken 1px borders
-       and a blank trailing cell. Declared here, not only as CDN utilities, for
-       the same reason as #fc-card above: the layout must hold when the CDN
-       build is stubbed or purged. Every rule is inside a max-width query, so
-       the desktop layout is untouched.
+    /* Mobile chrome. Below `lg` the view nav becomes one horizontally scrollable
+       row, and below 640px the five study tabs become a 2-column grid — the
+       shapes that replace the crammed nav and the broken 1px borders with a
+       blank trailing cell. Declared here, not only as CDN utilities, for the
+       same reason as #fc-card above: the layout must hold when the CDN build is
+       stubbed or purged. Every rule is inside a max-width query (one is a
+       min+max range), so the desktop layout above 1023px is untouched.
 
        44px is the WCAG 2.5.8 minimum target size, not a spacing token. */
     @media (max-width: 1023px) {
@@ -199,24 +199,31 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       }
       /* The auth/deck cluster must wrap inside itself too: a signed-in email
          makes it wider than a 320px line on its own. `min-width: 0` lets it
-         shrink and wrap rather than pushing the logo off the row. */
+         shrink and wrap rather than pushing the logo off the row.
+         `margin-left: auto` keeps the cluster against the right edge once it
+         wraps onto its own line (`space-between` alone would drop it left). */
       header .nav-badges {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: flex-end;
         min-width: 0;
+        margin-left: auto;
         gap: 4px;                 /* spacing/xs */
       }
     }
     /* Tablets and large phones: the five modes still fit on one line, so keep the
        familiar single row but forbid the wrap that produced the broken border
-       art. Below this range the labels no longer fit and the grid takes over. */
+       art, and shrink the strip to its content (`w-fit`, as on desktop) so no
+       empty cell is outlined to the right of AI EXAMPLES. Below this range the
+       labels no longer fit and the grid takes over. */
     @media (min-width: 640px) and (max-width: 1023px) {
       #study-tabs {
         display: flex;
         flex-wrap: nowrap;
         align-items: stretch;
+        width: -webkit-fit-content;
+        width: fit-content;
         max-width: 100%;
         overflow-x: auto;
         overflow-y: hidden;
@@ -243,8 +250,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       #study-tabs {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        align-items: stretch;
-        overflow: visible;
         width: 100%;
         max-width: 100%;
         border-style: solid;
@@ -255,13 +260,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         display: flex;
         align-items: center;
         gap: 4px;                 /* spacing/xs */
+        min-width: 0;             /* let the cell shrink below its label */
         min-height: 44px;
         padding: 16px 8px;        /* spacing/md, spacing/sm */
         border-style: solid;
         border-color: #111111;
         border-width: 0 1px 1px 0;
         /* Labels wrap inside their own cell instead of clipping when the
-           fallback font is wider than JetBrains Mono. */
+           fallback font is wider than JetBrains Mono. The label keeps its
+           default `min-width: auto` (min-content) so it wraps at a word
+           boundary rather than shrinking to a box its text spills out of. */
         white-space: normal;
       }
       /* The fifth mode spans both columns so the grid closes instead of leaving
