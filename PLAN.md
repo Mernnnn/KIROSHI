@@ -80,6 +80,7 @@ All jobs idempotent and re-runnable.
 5. ✅ **SCHEDULED VIDEO JOBS LIVE:** daily due-soon refresh and weekly review-only discovery, private server key, job queue/HTTP monitoring (`SCHEDULING.md`). Sentence pre-generation, passage refresh and streak jobs remain unscheduled.
 6. ✅ **PHASE 5 SAVED WORK (2026-12-14):** migration `0018_saved_ai_work.sql` deployed. Generated readings, essay answers/grades, read markers and deletion tombstones restore across devices with owner-only RLS and LWW sync. Anonymous work transfers on first account claim. Browser 183/183, schema 25/25, live Supabase 55/55; all prior regressions green.
 7. **PRIVATE BETA REMAINING:** rotate the shared AI provider key, choose hosting, test Safari/mobile with beta users, and monitor provider latency, quotas and spend.
+8. **HOSTING:** Cloudflare Workers static assets (free). `wrangler.jsonc` serves only the generated `public/` directory (dashboard HTML, no tests/migrations/secrets). Build command copies the dashboard to `public/index.html`; deploy command is `npx wrangler deploy`. Root URL serves the app directly. Custom domain and Access gating are optional later steps.
 
 ## Security notes
 
