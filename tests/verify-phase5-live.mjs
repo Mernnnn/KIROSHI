@@ -151,7 +151,10 @@ async function createAccount(page, label = '') {
   for (let attempt = 0; attempt < 3; attempt++) {
     const email = `kiroshi-p5-${Date.now()}-${randomBytes(4).toString('hex')}@example.com`;
     const password = `K!${randomBytes(18).toString('base64url')}a9`;
-    await page.locator('[data-auth-open]:visible').first().click();
+    // The auth gate is mandatory while signed out: syncAuthGate() opens it on
+    // boot, and #app-root is inert behind it, so its own trigger cannot be
+    // clicked. Use the dialog the app already shows.
+    await page.locator('#auth-modal-backdrop').waitFor({ state: 'visible' });
     const switchBtn = page.locator('#auth-switch');
     if ((await switchBtn.textContent() || '').includes('CREATE')) await switchBtn.click();
     await page.locator('#auth-email').fill(email);
@@ -172,7 +175,8 @@ async function createAccount(page, label = '') {
   throw new Error(`sign-up failed${label ? ' (' + label + ')' : ''}: ${lastErr}`);
 }
 async function signIn(page, acct) {
-  await page.locator('[data-auth-open]:visible').first().click();
+  // Same mandatory gate: it is already open and #app-root is inert while signed out.
+  await page.locator('#auth-modal-backdrop').waitFor({ state: 'visible' });
   await page.locator('#auth-email').fill(acct.email);
   await page.locator('#auth-password').fill(acct.password);
   await page.locator('#auth-form').evaluate((f) => f.requestSubmit());

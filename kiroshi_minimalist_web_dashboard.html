@@ -154,6 +154,122 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       height: 100%;
       border: 0;
     }
+    /* Mobile chrome. Phones get one horizontally scrollable view nav and a
+       2-column study-tab grid instead of the wrapping rows that left the five
+       views crammed together and the five study tabs with broken 1px borders
+       and a blank trailing cell. Declared here, not only as CDN utilities, for
+       the same reason as #fc-card above: the layout must hold when the CDN
+       build is stubbed or purged. Every rule is inside a max-width query, so
+       the desktop layout is untouched.
+
+       44px is the WCAG 2.5.8 minimum target size, not a spacing token. */
+    @media (max-width: 1023px) {
+      header .nav-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: flex-start;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        gap: 8px;                 /* spacing/sm */
+        padding: 4px 0;           /* spacing/xs */
+        -webkit-overflow-scrolling: touch;
+      }
+      header .nav-tabs .nav-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;                 /* spacing/xs */
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 16px;            /* spacing/md */
+        white-space: nowrap;
+      }
+      /* Logo, auth slot, streak and deck badges share one row above the nav.
+         On a 320px phone they cannot all fit on one line, so let that cluster
+         wrap instead of widening the document. */
+      header .nav-header-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;                 /* spacing/sm */
+      }
+      /* The auth/deck cluster must wrap inside itself too: a signed-in email
+         makes it wider than a 320px line on its own. `min-width: 0` lets it
+         shrink and wrap rather than pushing the logo off the row. */
+      header .nav-badges {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        min-width: 0;
+        gap: 4px;                 /* spacing/xs */
+      }
+    }
+    /* Tablets and large phones: the five modes still fit on one line, so keep the
+       familiar single row but forbid the wrap that produced the broken border
+       art. Below this range the labels no longer fit and the grid takes over. */
+    @media (min-width: 640px) and (max-width: 1023px) {
+      #study-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: stretch;
+        max-width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+      }
+      #study-tabs .study-tab {
+        display: flex;
+        align-items: center;
+        gap: 4px;                 /* spacing/xs */
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 16px 8px;        /* spacing/md, spacing/sm */
+        white-space: nowrap;
+      }
+    }
+    /* Phones: 2 + 2 + 1 grid. The strip draws its top/left edge and each cell
+       draws its own right/bottom edge, so the outline closes at exactly 1px
+       with no doubled line and no dangling border around an empty cell.
+       The colour is the `ink` token from the Tailwind config (#111111, the same
+       literal the header SVG already uses) rather than `currentColor`: the
+       active tab paints paper text on ink, so a currentColor border would turn
+       that cell's own outline white and appear to break the grid. */
+    @media (max-width: 639px) {
+      #study-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        align-items: stretch;
+        overflow: visible;
+        width: 100%;
+        max-width: 100%;
+        border-style: solid;
+        border-color: #111111;
+        border-width: 1px 0 0 1px;
+      }
+      #study-tabs .study-tab {
+        display: flex;
+        align-items: center;
+        gap: 4px;                 /* spacing/xs */
+        min-height: 44px;
+        padding: 16px 8px;        /* spacing/md, spacing/sm */
+        border-style: solid;
+        border-color: #111111;
+        border-width: 0 1px 1px 0;
+        /* Labels wrap inside their own cell instead of clipping when the
+           fallback font is wider than JetBrains Mono. */
+        white-space: normal;
+      }
+      /* The fifth mode spans both columns so the grid closes instead of leaving
+         a blank cell behind its border. */
+      #study-tabs .study-tab:last-child {
+        grid-column: 1 / -1;
+      }
+    }
   </style>
 </head>
 <body class="bg-paper text-ink font-body antialiased selection:bg-signal selection:text-paper">
@@ -162,7 +278,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     <!-- MINIMALIST TOP NAVIGATION BAR -->
     <header class="sticky top-0 z-40 bg-paper border-b border-ink">
       <div class="max-w-[1360px] mx-auto px-md lg:px-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-sm py-sm lg:py-0">
-        <div class="flex items-center justify-between py-sm">
+        <div class="nav-header-row flex items-center justify-between py-sm">
           <button type="button" data-nav-target="dashboard" class="inline-flex items-center gap-sm text-left cursor-pointer">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
               <rect x="0.5" y="0.5" width="17" height="17" stroke="#111111"></rect>
@@ -171,14 +287,14 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <span class="font-headline text-title-md tracking-tight text-ink uppercase" data-design-text-token="title-md">KIROSHI</span>
           </button>
 
-          <div class="flex items-center gap-xs lg:hidden">
+          <div class="nav-badges flex items-center gap-xs lg:hidden">
             <div id="auth-slot-mobile" class="flex items-center gap-xs"></div>
             <span id="nav-streak-mobile" class="font-label text-label-sm uppercase px-sm py-xs border border-ink text-ink tabular-nums">0D</span>
             <span id="nav-deck-mobile" class="font-label text-label-sm uppercase px-sm py-xs border border-ink text-ink tabular-nums">DECK 6</span>
           </div>
         </div>
 
-        <nav aria-label="Dashboard views" class="flex flex-wrap items-center gap-xs lg:gap-lg py-xs lg:py-0">
+        <nav aria-label="Dashboard views" class="nav-tabs flex flex-wrap items-center gap-xs lg:gap-lg py-xs lg:py-0">
           <button type="button" data-nav-target="dashboard" class="nav-tab py-md font-label text-label-md uppercase border-b-2 transition-colors duration-snap cursor-pointer flex items-center gap-xs">
             <span class="nav-dot w-1.5 h-1.5 bg-signal hidden" aria-hidden="true"></span>
             <span data-design-text-token="label-md">DASHBOARD</span>
@@ -419,7 +535,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <span id="saved-count-label" class="font-label text-label-md uppercase border border-ink px-md py-sm tabular-nums">0 IN DECK</span>
           </div>
 
-          <div class="flex flex-wrap border border-ink w-fit" role="tablist" aria-label="Study modes">
+          <div id="study-tabs" class="flex flex-wrap border border-ink w-fit" role="tablist" aria-label="Study modes">
             <button type="button" role="tab" data-study-mode="bank" aria-selected="true" class="study-tab px-lg py-md font-label text-label-md uppercase border-r border-ink cursor-pointer flex items-center gap-xs">
               <span class="study-dot w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
               <span>WORD BANK</span>
@@ -832,42 +948,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       </aside>
     </div>
 
-    <!-- AUTH MODAL (SIGN IN / SIGN UP) -->
-    <div id="auth-modal-backdrop" class="fixed inset-0 z-50 bg-ink/60 hidden items-center justify-center p-md">
-      <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" class="w-full max-w-md bg-paper text-ink border border-ink flex flex-col">
-        <div class="flex items-center justify-between border-b border-ink px-lg py-md">
-          <span class="inline-flex items-center gap-xs font-label text-label-md uppercase">
-            <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
-            <span id="auth-modal-title">CLOUD SYNC</span>
-          </span>
-          <button type="button" id="auth-modal-close" aria-label="Close sign in dialog" class="w-9 h-9 border border-ink flex items-center justify-center hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
-          </button>
-        </div>
-
-        <form id="auth-form" class="flex flex-col gap-md px-lg py-lg" novalidate>
-          <p class="font-label text-label-sm uppercase opacity-70 leading-relaxed">
-            <span id="auth-mode-label">SIGN IN</span> TO SYNC YOUR DECK, STORIES &amp; STREAK ACROSS DEVICES.
-          </p>
-          <label class="flex flex-col gap-xs">
-            <span class="font-label text-label-sm uppercase opacity-75">EMAIL</span>
-            <input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
-          </label>
-          <label class="flex flex-col gap-xs">
-            <span class="font-label text-label-sm uppercase opacity-75">PASSWORD</span>
-            <input id="auth-password" type="password" autocomplete="current-password" required minlength="6" placeholder="MIN. 6 CHARACTERS" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
-          </label>
-          <div id="auth-error" class="hidden px-sm py-xs border border-signal text-signal font-label text-label-sm uppercase leading-relaxed"></div>
-          <button id="auth-submit" type="submit" class="w-full py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">SIGN IN</button>
-          <button id="auth-switch" type="button" class="font-label text-label-sm uppercase underline cursor-pointer text-left">NO ACCOUNT? CREATE ONE</button>
-        </form>
-
-        <div class="border-t border-ink px-lg py-md font-label text-label-sm uppercase opacity-60 leading-relaxed">
-          ANONYMOUS USE STAYS LOCAL. SIGNING IN CLAIMS YOUR CURRENT DECK.
-        </div>
-      </div>
-    </div>
-
     <!-- MINIMALIST FOOTER -->
     <footer class="border-t border-ink bg-paper text-ink mt-auto">
       <div class="max-w-[1280px] mx-auto px-md lg:px-2xl py-lg flex flex-wrap items-center justify-between gap-md font-label text-label-sm uppercase opacity-75">
@@ -880,6 +960,42 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       </div>
     </footer>
 
+  </div>
+
+  <!-- Kept outside #app-root: the app becomes inert while this gate is usable. -->
+  <div id="auth-modal-backdrop" class="fixed inset-0 z-50 bg-paper hidden items-center justify-center p-md overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" aria-describedby="auth-requirement" class="w-full max-w-md bg-paper text-ink border border-ink flex flex-col my-auto">
+      <div class="flex items-center justify-between border-b border-ink px-lg py-md">
+        <span class="inline-flex items-center gap-xs font-label text-label-md uppercase">
+          <span class="w-2 h-2 bg-signal inline-block" aria-hidden="true"></span>
+          <span id="auth-modal-title">KIROSHI ACCOUNT</span>
+        </span>
+        <button type="button" id="auth-modal-close" aria-label="Close sign in dialog" class="w-9 h-9 border border-ink hidden items-center justify-center hover:bg-ink hover:text-paper transition-colors duration-snap cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <form id="auth-form" class="flex flex-col gap-md px-lg py-lg" novalidate>
+        <p id="auth-requirement" class="font-label text-label-sm uppercase opacity-70 leading-relaxed">
+          <span id="auth-mode-label">SIGN IN</span> TO USE KIROSHI AND KEEP YOUR DECK, STORIES &amp; STREAK ACROSS DEVICES.
+        </p>
+        <label class="flex flex-col gap-xs">
+          <span class="font-label text-label-sm uppercase opacity-75">EMAIL</span>
+          <input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
+        </label>
+        <label class="flex flex-col gap-xs">
+          <span class="font-label text-label-sm uppercase opacity-75">PASSWORD</span>
+          <input id="auth-password" type="password" autocomplete="current-password" required minlength="6" placeholder="MIN. 6 CHARACTERS" class="w-full px-md py-md bg-paper text-ink border border-ink rounded-none font-label text-label-md placeholder:text-ink placeholder:opacity-45 focus:border-signal focus:ring-0 focus:outline-none">
+        </label>
+        <div id="auth-error" class="hidden px-sm py-xs border border-signal text-signal font-label text-label-sm uppercase leading-relaxed"></div>
+        <button id="auth-submit" type="submit" class="w-full py-md bg-ink text-paper border border-ink font-label text-label-md uppercase hover:bg-signal hover:border-signal transition-colors duration-snap cursor-pointer">SIGN IN</button>
+        <button id="auth-switch" type="button" class="font-label text-label-sm uppercase underline cursor-pointer text-left">NO ACCOUNT? CREATE ONE</button>
+      </form>
+
+      <div class="border-t border-ink px-lg py-md font-label text-label-sm uppercase opacity-60 leading-relaxed">
+        AN ACCOUNT IS REQUIRED. EXISTING LOCAL WORK IS CLAIMED ON YOUR FIRST SIGN-IN.
+      </div>
+    </div>
   </div>
 
   <script>
@@ -3960,7 +4076,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         return { ok: true, item: item };
       }
 
-      // Shared fetch helper. Uses fetch (not functions.invoke) so the anonymous
+      // Shared fetch helper. Uses fetch (not functions.invoke) so the
       // publishable key is never treated as a user JWT: Authorization is sent
       // only with a real current session access token.
       async function aiGenerate(request) {
@@ -3984,9 +4100,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         }
 
         // Identity: a real current user's access token is the ONLY thing ever
-        // sent as Authorization. The publishable key is never used as a bearer.
-        // Anonymous callers omit it entirely; missing/failing sessions degrade
-        // safely to anonymous.
+        // sent as Authorization. The publishable key is never used as a bearer;
+        // the server rejects any request without a verified user session.
         let accessToken = null;
         try {
           await Promise.resolve(window.__kiroshiSupabaseReady).catch(function () { return null; });
@@ -6336,6 +6451,9 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         // before any render, so one account never reattaches another's defs.
         loadSavedRemoteCache();
         state = validateState(nextState);
+        // The Videos filter is derived from the persisted preference of the
+        // INCOMING scope; a manual choice wins until the next scope switch.
+        videoFilterHsk = (state.hskLevel >= 1 && state.hskLevel <= 6) ? String(state.hskLevel) : 'ALL';
         // Search results belong to the outgoing account; clear them and
         // invalidate any in-flight RPC so it cannot paint into the new scope.
         dictSearchSeq++;
@@ -7280,6 +7398,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         setAuthMode(mode || 'signin');
         backdrop.classList.remove('hidden');
         backdrop.classList.add('flex');
+        document.getElementById('app-root').inert = true;
         loadSupabase();
         setTimeout(() => {
           const email = document.getElementById('auth-email');
@@ -7288,17 +7407,28 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       }
 
       function closeAuthModal() {
+        if (!currentUser) return;
         const backdrop = document.getElementById('auth-modal-backdrop');
         if (!backdrop) return;
         backdrop.classList.add('hidden');
         backdrop.classList.remove('flex');
+        document.getElementById('app-root').inert = false;
         hideAuthError();
+      }
+
+      function syncAuthGate() {
+        if (currentUser) closeAuthModal();
+        else openAuthModal('signin');
       }
 
       function onSignedIn(session) {
         if (!session || !session.user) return;
         const nextUser = session.user;
-        if (currentUser && currentUser.id === nextUser.id) { renderAuthUI(); return; }
+        if (currentUser && currentUser.id === nextUser.id) {
+          renderAuthUI();
+          syncAuthGate();
+          return;
+        }
 
         // Freeze the outgoing scope: any in-flight/queued work for the previous
         // account must not bleed into the new one.
@@ -7314,13 +7444,14 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         currentUser = nextUser;
         loadSyncScopedState();
         renderAuthUI();
+        syncAuthGate();
 
         const userStateKey = stateKeyForUser(currentUser);
         const hasCachedState = storageHas(userStateKey);
         const claimMarker = readJson(ANON_CLAIM_KEY, null);
         const anonRaw = readJson(STORAGE_KEY, null);
         const canClaim = !hasCachedState
-          && !claimMarker
+          && (!claimMarker || claimMarker.userId !== nextUser.id)
           && hasUserAuthoredData(anonRaw);
 
         if (canClaim) {
@@ -7365,10 +7496,12 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           anon.activeView = prevView;
         }
         activateState(anon, STORAGE_KEY);
+        syncAuthGate();
       }
 
       function initAuth() {
         renderAuthUI();
+        syncAuthGate();
         loadSupabase().then((client) => {
           if (!client) { finishAuthBoot(); return; }
           let initialSessionResolved = false;
@@ -7415,9 +7548,22 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       });
 
       document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
         const backdrop = document.getElementById('auth-modal-backdrop');
-        if (backdrop && !backdrop.classList.contains('hidden')) closeAuthModal();
+        if (!backdrop || backdrop.classList.contains('hidden')) return;
+        if (e.key === 'Escape') {
+          if (currentUser) closeAuthModal();
+          else e.preventDefault();
+          return;
+        }
+        if (e.key !== 'Tab') return;
+        const controls = Array.from(backdrop.querySelectorAll('button:not([disabled]), input:not([disabled])'))
+          .filter((el) => el.getClientRects().length > 0);
+        if (!controls.length) return;
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        else if (!backdrop.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
       });
 
       const authForm = document.getElementById('auth-form');
@@ -7439,7 +7585,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           loadSupabase().then((client) => {
             if (!client) {
               if (submitEl) { submitEl.disabled = false; submitEl.textContent = original; }
-              showAuthError('CLOUD UNAVAILABLE — YOU CAN KEEP USING THE APP OFFLINE');
+              showAuthError('SIGN-IN SERVICE UNAVAILABLE — CHECK YOUR CONNECTION AND TRY AGAIN');
               return null;
             }
             const call = authMode === 'signup'

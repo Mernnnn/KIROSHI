@@ -23,14 +23,15 @@ This function serves end users.
 
 - `Authorization: Bearer <supabase access token>` — verified against
   `${SUPABASE_URL}/auth/v1/user`; the returned user id is the cap identity.
-  An invalid token is rejected with `401 unauthorized`.
-- No `Authorization` header — allowed as anonymous (`user_id = 'anon'`).
+- A missing, malformed or invalid token is rejected with `401 unauthorized`.
+  There is no anonymous path: nothing is reserved and the provider is never
+  called for an unverified caller.
 - The video-ingest operator key is **not** accepted here.
 
-Deploy note: the Supabase gateway defaults to `verify_jwt = true`, which would
-block the anonymous path at the gateway. To enable anonymous callers, add
-`[functions.ai-generate]` with `verify_jwt = false` to `supabase/config.toml`
-at deploy time; the function performs its own token verification.
+Deploy note: the Supabase gateway defaults to `verify_jwt = true`. Either keep
+that (the gateway rejects tokenless calls) or set `verify_jwt = false` in
+`supabase/config.toml`; the function performs its own token verification and
+returns `401 unauthorized` itself.
 
 ## Request
 

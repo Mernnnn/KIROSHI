@@ -358,23 +358,40 @@ await test('malformed requests return 400 bad_request (bounded)', async () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. Auth: JWT verified vs anon accepted
+// 3. Auth: JWT verified; no anonymous path
 // ---------------------------------------------------------------------------
 
-await test('invalid JWT is 401; anonymous is accepted as user anon', async () => {
+await test('invalid JWT is 401 unauthorized', async () => {
   setEnv();
   const backend = createBackend();
   installFetch(backend, { authMode: 'invalid', providerQueue: [SENTENCE] });
   const bad = await call(wordBody(), { authorization: 'Bearer bad-token' });
   assert.equal(bad.status, 401);
   assert.equal(bad.body.error, 'unauthorized');
+});
 
-  const backend2 = createBackend();
-  installFetch(backend2, { providerQueue: [SENTENCE] });
-  const anon = await call(wordBody(), { authorization: null });
-  assert.equal(anon.status, 200, JSON.stringify(anon.body));
-  // The reservation user_key is 'anon', never the body's user_id.
-  assert.equal(backend2.log.reserves[0].p_user_key, 'anon');
+await test('missing authorization is 401 with no reserve or provider call', async () => {
+  setEnv();
+  const backend = createBackend();
+  installFetch(backend, { providerQueue: [SENTENCE] });
+  const res = await call(wordBody(), { authorization: null });
+  assert.equal(res.status, 401, JSON.stringify(res.body));
+  assert.equal(res.body.error, 'unauthorized');
+  assert.equal(backend.log.reserves.length, 0, 'anonymous must not reserve');
+  assert.equal(backend.providerCallCount, 0, 'anonymous must not reach the provider');
+});
+
+await test('malformed authorization is 401 with no reserve or provider call', async () => {
+  setEnv();
+  for (const header of ['Token abc', 'Bearer', 'Bearer    ', '']) {
+    const backend = createBackend();
+    installFetch(backend, { providerQueue: [SENTENCE] });
+    const res = await call(wordBody(), { authorization: header });
+    assert.equal(res.status, 401, JSON.stringify({ header, body: res.body }));
+    assert.equal(res.body.error, 'unauthorized');
+    assert.equal(backend.log.reserves.length, 0, `no reserve for ${JSON.stringify(header)}`);
+    assert.equal(backend.providerCallCount, 0, `no provider call for ${JSON.stringify(header)}`);
+  }
 });
 
 await test('a body user_id cannot impersonate another user for caps', async () => {
@@ -425,8 +442,8 @@ await test('concurrent same-key misses retain the first persisted item', async (
   const backend = createBackend();
   installFetch(backend, { providerQueue: [SENTENCE, { ...SENTENCE, en: 'Concurrent replacement' }] });
   const requests = Promise.all([
-    call(wordBody(), { authorization: null }),
-    call(wordBody(), { authorization: null }),
+    call(wordBody(), { authorization: `Bearer ${VALID_JWT}` }),
+    call(wordBody(), { authorization: `Bearer ${VALID_JWT}` }),
   ]);
   const [first, second] = await requests;
   assert.equal(first.status, 200);

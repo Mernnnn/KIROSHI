@@ -12,9 +12,9 @@
 //
 // Auth model: END USERS call this function. A valid Supabase access token in
 // `Authorization: Bearer <jwt>` is verified against `${SUPABASE_URL}/auth/v1/user`
-// and its user id becomes the cap identity. No Authorization header is allowed
-// as 'anon' (stricter caps would go here). The video-ingest key is never
-// accepted.
+// and its user id becomes the cap identity. A missing or malformed Authorization
+// header is rejected with 401 unauthorized: there is no anonymous path. The
+// video-ingest key is never accepted.
 //
 // Guardrails (PLAN.md §3): 30 generations/user/day (UTC) and a configurable
 // global monthly cap. Cache hits are free and never counted.
@@ -177,8 +177,10 @@ function corsHeaders(request) {
 // ---------------------------------------------------------------------------
 
 async function resolveUserId(env, request) {
+  // End users only: no anonymous path, so nothing is reserved or generated
+  // before a caller is verified.
   const token = parseBearerToken(request.headers.get('authorization') ?? '');
-  if (token === null) return 'anon';
+  if (token === null) throw new HttpError(401, 'unauthorized');
   let response;
   try {
     response = await fetch(`${env.supabaseUrl}/auth/v1/user`, {

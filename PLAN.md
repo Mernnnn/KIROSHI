@@ -13,7 +13,7 @@
 
 ## 1. User accounts & cross-session memory
 
-**Auth:** Supabase Auth — email/password + Google OAuth. Refresh session persists across reloads/devices. Anonymous users keep the current localStorage flow; on first login, local state is claimed/merged into the account (nobody loses their deck).
+**Auth:** Supabase Auth — email/password + Google OAuth. Every visitor must sign in or create an account before using the dashboard. Refresh session persists across reloads/devices; signing out restores the mandatory gate. Any pre-existing local state is claimed once by the first account that signs in (nobody loses their deck).
 
 **Schema (Postgres):**
 - `users` (managed by Supabase Auth)
@@ -54,7 +54,7 @@ One Edge Function, provider-agnostic interface:
 - **Output contract:** task-specific strict JSON. Essays keep the reference translation hidden until grading; grading returns a 0–100 score and bounded concrete corrections.
 - **Validation:** Hanzi-only regex; tone-marked pinyin present; non-empty English meaning; HSK vocabulary ceiling in the prompt; length and target-occurrence caps. Invalid → up to two bounded retries → static fallback. Exact HSK membership of arbitrary generated text is not independently verified; human correction remains necessary for published learning material.
 - **Caching:** Postgres table keyed `(task, word_id, source-context digest, hsk_level)`; reading passages keyed `(hsk_level, topic)`. Identical source context returns the validated cache without a provider call or quota charge.
-- **Saved work:** generated readings and essays persist per account, including answers, grades, corrections, read markers and deletion tombstones. Anonymous work stays local until the one-time account claim. Strict client/SQL content validation and owner-only RLS protect every row.
+- **Saved work:** generated readings and essays persist per account, including answers, grades, corrections, read markers and deletion tombstones. Any pre-existing local work transfers on the one-time account claim. Strict client/SQL content validation and owner-only RLS protect every row.
 - **Guardrails:** per-user daily cap (~30 generations) + global monthly cap, enforced in the function; on exhaustion serve cached/static content with a gentle UI flag.
 
 ## 4. Automation plan
@@ -79,10 +79,10 @@ All jobs idempotent and re-runnable.
 4. ✅ **COMPLETE (2026-12-13):** AI generator + content-hash cache + atomic guardrails + explicit study controls. Three-to-five-sentence examples with clickable local translations, bidirectional essay generation/grading, and Small/Average/Big saved-word readings verified live through the browser. Browser 157/157; AI contract 68/68 and runtime 45/45; all prior regressions green.
 5. ✅ **SCHEDULED VIDEO JOBS LIVE:** daily due-soon refresh and weekly review-only discovery, private server key, job queue/HTTP monitoring (`SCHEDULING.md`). Sentence pre-generation, passage refresh and streak jobs remain unscheduled.
 6. ✅ **PHASE 5 SAVED WORK (2026-12-14):** migration `0018_saved_ai_work.sql` deployed. Generated readings, essay answers/grades, read markers and deletion tombstones restore across devices with owner-only RLS and LWW sync. Anonymous work transfers on first account claim. Browser 183/183, schema 25/25, live Supabase 55/55; all prior regressions green.
-7. **PRIVATE BETA REMAINING:** rotate the shared AI provider key, choose hosting, test Safari/mobile with beta users, and monitor provider latency, quotas and spend.
+7. **PRIVATE BETA REMAINING:** test Safari/mobile with beta users and monitor provider latency, quotas and spend. Provider key rotated and verified; Cloudflare hosting live. Every user must authenticate, and the AI function rejects anonymous requests.
 8. **HOSTING:** Cloudflare Workers static assets (free). `wrangler.jsonc` serves only the generated `public/` directory (dashboard HTML, no tests/migrations/secrets). Build command copies the dashboard to `public/index.html`; deploy command is `npx wrangler deploy`. Root URL serves the app directly. Custom domain and Access gating are optional later steps.
 
 ## Security notes
 
-- The AP Sub API key must be rotated before go-live (an earlier copy was exposed in chat). It lives only in Supabase Edge Function secrets.
+- The AP Sub API key was rotated and live-verified before beta. It lives only in Supabase Edge Function secrets.
 - YouTube Data API key: same rule — server-side only.

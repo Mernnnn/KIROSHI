@@ -439,6 +439,11 @@ function installRoutes(page, harness) {
   }));
   page.route(/fonts\.gstatic\.com/, (route) => route.abort().catch(() => {}));
 
+  // The mobile-chrome section visits VIDEOS, whose render path warms the
+  // official IFrame API. Keep that hermetic and offline-safe: the page handles
+  // a missing API (file://-style fallback copy), it must not reach the network.
+  page.route(/youtube\.com\/iframe_api/, (route) => route.abort().catch(() => {}));
+
   // AI generator edge function (exact wire contract observed).
   page.route(/\/functions\/v1\/ai-generate/, async (route) => {
     const req = route.request();
@@ -504,7 +509,7 @@ async function makeHarness(label, opts = {}) {
   const harness = {
     label,
     ctx,
-    session: opts.session || null,
+    session: opts.session === null ? null : (opts.session || SIGNED_IN_SESSION),
     handler: opts.handler || (() => ({ status: 200, body: [] })),
     aiHandler: opts.aiHandler || (() => ({ status: 200, body: { ok: false, error: 'generation_failed' } })),
     aiLog: [],
@@ -512,7 +517,7 @@ async function makeHarness(label, opts = {}) {
     errors: []
   };
   await ctx.addInitScript(initScript, {
-    stateKey: STORAGE_KEY,
+    stateKey: STORAGE_KEY + '_u_' + (opts.session || SIGNED_IN_SESSION).user.id,
     state: opts.state || null
   });
   const page = await ctx.newPage();
@@ -529,7 +534,7 @@ async function makeHarness(label, opts = {}) {
 const aiState = (page) => page.evaluate(() => window.__kiroshiAI.getState());
 const US_STATE = (page) => page.evaluate((k) => {
   try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
-}, STORAGE_KEY);
+}, STORAGE_KEY + '_u_user-phase4');
 
 async function gotoView(page, view) {
   await page.locator('.nav-tab[data-nav-target="' + view + '"]').click();
@@ -2072,24 +2077,43 @@ try {
   }
 
   // =========================================================================
-  // D. Auth: anon omits Authorization; signed-in sends only the user token.
+  // D. Auth: a signed-out gate cannot be dismissed; signed-in uses only the user token.
   // =========================================================================
   {
     const batchOk = (body) => {
       const n = (body && body.count) || 3;
       return { status: 200, body: { ok: true, cached: false, items: sentenceBatch(body && body.hanzi, n) } };
     };
-    const anon = await makeHarness('D-anon', { aiHandler: batchOk });
+    const anon = await makeHarness('D-anon', { session: null, aiHandler: batchOk });
+    const gate = await anon.page.evaluate(() => ({
+      visible: !document.getElementById('auth-modal-backdrop').classList.contains('hidden'),
+      inert: document.getElementById('app-root').inert,
+      closeHidden: document.getElementById('auth-modal-close').classList.contains('hidden')
+    }));
+    check('D1 signed-out visitors get an inert app and an unclosable account gate',
+      gate.visible && gate.inert && gate.closeHidden, JSON.stringify(gate));
+    await anon.page.waitForFunction(() => document.activeElement && document.activeElement.id === 'auth-email');
+    await anon.page.keyboard.press('Shift+Tab');
+    const trapped = await anon.page.evaluate(() => document.getElementById('auth-modal-backdrop').contains(document.activeElement));
+    await anon.page.locator('#auth-modal-backdrop').evaluate((el) => el.click());
+    await anon.page.keyboard.press('Escape');
+    const stillGated = await anon.page.evaluate(() => ({
+      visible: !document.getElementById('auth-modal-backdrop').classList.contains('hidden'),
+      inert: document.getElementById('app-root').inert
+    }));
+    check('D1b the gate traps focus and ignores backdrop and Escape dismissal',
+      trapped && stillGated.visible && stillGated.inert, JSON.stringify(stillGated));
+    await anon.page.evaluate((session) => window.__testAuthEmit('SIGNED_IN', session), SIGNED_IN_SESSION);
+    await anon.page.waitForFunction(() => document.getElementById('auth-modal-backdrop').classList.contains('hidden') && !document.getElementById('app-root').inert);
     await openSavedTab(anon.page, 'examples');
     await clickGenerate(anon.page, '#examples-generate-btn', 'examples', 'ready');
-    const anonReq = anon.aiLog[0];
-    const anonHeaders = (anonReq && anonReq.headers) || {};
-    check('D1 anon request uses apikey and sends no Authorization header',
-      !!anonReq && anonReq.method === 'POST' &&
-      anonHeaders.apikey === PUB_KEY &&
-      anonHeaders.authorization === undefined &&
-      !JSON.stringify(anonHeaders).toLowerCase().includes('bearer ' + PUB_KEY.toLowerCase()),
-      JSON.stringify(Object.keys(anonHeaders)));
+    const firstReq = anon.aiLog[0];
+    check('D1c successful authentication unlocks normal signed-in generation',
+      !!firstReq && firstReq.headers.authorization === 'Bearer ' + SIGNED_IN_SESSION.access_token,
+      JSON.stringify(firstReq && firstReq.headers));
+    await anon.page.evaluate(() => window.__testAuthEmit('SIGNED_OUT', null));
+    await anon.page.waitForFunction(() => !document.getElementById('auth-modal-backdrop').classList.contains('hidden') && document.getElementById('app-root').inert);
+    check('D1d signing out restores the account gate', true);
     await anon.ctx.close();
 
     const signed = await makeHarness('D-signed', { session: SIGNED_IN_SESSION, aiHandler: batchOk });
@@ -2424,6 +2448,274 @@ try {
         deleteHit.ok === true, JSON.stringify(deleteHit));
 
       check('F18 [' + vp.name + '] no page errors in the layout section',
+        h.errors.length === 0, h.errors.join(' | '));
+      await h.ctx.close();
+    }
+  }
+
+  // =========================================================================
+  // M. MOBILE CHROME: the two dense strips are the only chrome on a phone, so
+  //    at 320/390/768 the document must not scroll sideways, the five views
+  //    must stay one reachable row of >=44px targets with a consistent gap,
+  //    and the five study modes must form a clean 2-column grid whose labels
+  //    all fit inside their own cell and whose fifth cell closes the grid.
+  // =========================================================================
+  {
+    const NAV_VIEWS = ['dashboard', 'dictionary', 'saved', 'reading', 'videos'];
+    const STUDY_MODES = ['bank', 'flashcards', 'essay', 'audio', 'examples'];
+    const STUDY_LABELS = ['WORD BANK', '3D FLASHCARDS', 'ESSAY WRITING', 'AUDIO QUIZ', 'AI EXAMPLES'];
+
+    for (const width of [320, 390, 768]) {
+      const label = 'M[' + width + ']';
+      const h = await makeHarness('M-' + width, { viewport: { width, height: 844 } });
+      const { page } = h;
+
+      // -- no horizontal document overflow --
+      const doc = await page.evaluate(() => ({
+        docScroll: document.documentElement.scrollWidth,
+        docClient: document.documentElement.clientWidth,
+        bodyScroll: document.body.scrollWidth,
+        inner: window.innerWidth
+      }));
+      check(label + ' the document does not scroll sideways',
+        doc.docScroll <= doc.docClient + 1 &&
+        doc.bodyScroll <= doc.docClient + 1 &&
+        doc.docClient <= doc.inner + 1,
+        JSON.stringify(doc));
+
+      // -- view nav: one row, 44px targets, consistent separation --
+      const nav = await page.evaluate(() => {
+        const scroller = document.querySelector('header nav[aria-label="Dashboard views"]');
+        if (!scroller) return { missing: true };
+        const tabs = Array.from(scroller.querySelectorAll('.nav-tab'));
+        const boxes = tabs.map((b) => {
+          const r = b.getBoundingClientRect();
+          return {
+            view: b.getAttribute('data-nav-target'),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+            left: r.left,
+            right: r.right,
+            top: Math.round(r.top)
+          };
+        });
+        const gaps = [];
+        for (let i = 1; i < boxes.length; i++) {
+          gaps.push(Math.round(boxes[i].left - boxes[i - 1].right));
+        }
+        const cs = getComputedStyle(scroller);
+        const cr = scroller.getBoundingClientRect();
+        return {
+          count: tabs.length,
+          boxes,
+          gaps,
+          rows: Array.from(new Set(boxes.map((b) => b.top))).length,
+          overflowX: cs.overflowX,
+          scrollW: scroller.scrollWidth,
+          clientW: scroller.clientWidth,
+          scrollLeft: scroller.scrollLeft,
+          rect: { left: cr.left, right: cr.right, w: Math.round(cr.width) }
+        };
+      });
+      // Normalize so a missing element fails the checks instead of throwing
+      // while the detail string is being built.
+      const navOk = nav.missing !== true;
+      const navSafe = navOk ? nav : {
+        count: 0, boxes: [], gaps: [], rows: 0, overflowX: '', scrollW: 0,
+        clientW: 0, scrollLeft: 0, rect: { left: 0, right: 0, w: 0 }
+      };
+      check(label + ' all five view tabs sit on one row inside a scroller',
+        navOk && navSafe.count === 5 && navSafe.rows === 1,
+        JSON.stringify({ count: navSafe.count, rows: navSafe.rows, overflowX: navSafe.overflowX }));
+      check(label + ' every view tab is a usable >=44px target',
+        navOk && navSafe.boxes.every((b) => b.h >= 44 && b.w >= 44),
+        JSON.stringify(navSafe.boxes));
+      check(label + ' view tabs keep a consistent >=8px gap',
+        navOk && navSafe.gaps.length === 4 &&
+        navSafe.gaps.every((g) => g >= 7) &&
+        Math.max.apply(null, navSafe.gaps) - Math.min.apply(null, navSafe.gaps) <= 1,
+        JSON.stringify(navSafe.gaps));
+      // The strip scrolls instead of clipping its ends: the first tab starts at
+      // the scroller's left edge and the last one ends inside its scrollable
+      // width, so no tab is cut off by the container.
+      check(label + ' no view tab is clipped out of the nav scroller',
+        navOk && navSafe.boxes.length === 5 &&
+        Math.abs(navSafe.boxes[0].left - navSafe.rect.left) <= 2 &&
+        navSafe.boxes[4].right - navSafe.rect.left <= navSafe.scrollW + 1,
+        JSON.stringify({ first: navSafe.boxes.length ? navSafe.boxes[0].left : null,
+          last: navSafe.boxes.length ? navSafe.boxes[4].right : null,
+          scroller: navSafe.rect, scrollW: navSafe.scrollW }));
+
+      // Each view tab must really be reachable and take a plain click, which
+      // also proves the row scrolls rather than clipping its last tab. The
+      // document must also stay inside the viewport once each view renders.
+      let navReached = 0;
+      const navFailures = [];
+      const viewOverflow = [];
+      for (const view of NAV_VIEWS) {
+        try {
+          await gotoView(page, view);
+          const state = await page.evaluate((v) => {
+            const el = document.getElementById('view-' + v);
+            const doc = document.documentElement;
+            return {
+              active: !!el && !el.classList.contains('hidden'),
+              docScroll: doc.scrollWidth,
+              docClient: doc.clientWidth
+            };
+          }, view);
+          if (state.active) navReached++; else navFailures.push(view + ':inactive');
+          if (state.docScroll > state.docClient + 1) {
+            viewOverflow.push(view + ':' + state.docScroll + '>' + state.docClient);
+          }
+        } catch (e) {
+          navFailures.push(view + ':' + String((e && e.message) || e).slice(0, 60));
+        }
+      }
+      check(label + ' every view tab is reachable and switches the view',
+        navReached === NAV_VIEWS.length, JSON.stringify(navFailures));
+      check(label + ' no view pushes the document wider than the viewport',
+        viewOverflow.length === 0, JSON.stringify(viewOverflow));
+
+      // -- study tabs: clean 2-column grid, no overlap, labels fit --
+      await gotoView(page, 'saved');
+      const study = await page.evaluate(() => {
+        const container = document.getElementById('study-tabs');
+        if (!container) return { missing: true };
+        const cr = container.getBoundingClientRect();
+        const cells = Array.from(container.querySelectorAll('.study-tab')).map((t) => {
+          const r = t.getBoundingClientRect();
+          const span = t.querySelector('span:last-child');
+          const sr = span ? span.getBoundingClientRect() : null;
+          // A wrapped label is fine; a label reaching outside its own tab box
+          // (or collapsing to nothing) is not. `scrollWidth` is useless here:
+          // the label is an inline span, so its clientWidth is always 0.
+          const clipped = sr
+            ? (sr.width < 1 || sr.height < 1 ||
+               sr.right > r.right + 1 || sr.left < r.left - 1 ||
+               sr.bottom > r.bottom + 1 || sr.top < r.top - 1)
+            : true;
+          return {
+            mode: t.getAttribute('data-study-mode'),
+            label: span ? span.textContent.trim().toUpperCase() : null,
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+            left: Math.round(r.left),
+            right: Math.round(r.right),
+            top: Math.round(r.top),
+            bottom: Math.round(r.bottom),
+            clipped
+          };
+        });
+        const overlaps = [];
+        for (let i = 0; i < cells.length; i++) {
+          for (let j = i + 1; j < cells.length; j++) {
+            const a = cells[i];
+            const b = cells[j];
+            if (a.left < b.right - 1 && b.left < a.right - 1 &&
+                a.top < b.bottom - 1 && b.top < a.bottom - 1) {
+              overlaps.push(a.mode + '/' + b.mode);
+            }
+          }
+        }
+        const outside = cells.filter((c) =>
+          c.left < cr.left - 1 || c.right > cr.right + 1 || c.bottom > cr.bottom + 1)
+          .map((c) => c.mode);
+        const rows = {};
+        cells.forEach((c) => { (rows[c.top] = rows[c.top] || []).push(c); });
+        const rowList = Object.keys(rows).map((k) => Number(k)).sort((a, b) => a - b)
+          .map((k) => rows[k].map((c) => ({ mode: c.mode, w: c.w, left: c.left })));
+        const cs = getComputedStyle(container);
+        return {
+          container: { left: Math.round(cr.left), right: Math.round(cr.right), w: Math.round(cr.width) },
+          display: cs.display,
+          borderTop: cs.borderTopWidth,
+          borderLeft: cs.borderLeftWidth,
+          cells,
+          overlaps,
+          outside,
+          rowList,
+          containerScroll: container.scrollWidth,
+          containerClient: container.clientWidth
+        };
+      });
+      const studyCells = study.missing === true ? [] : study.cells;
+      // Phones get the 2-column grid; tablets keep one horizontal row, so the
+      // grid shape is asserted only at phone widths. Both shapes must keep the
+      // five labels intact and every cell clickable.
+      const isGrid = width < 640;
+      const studyOk = study.missing !== true;
+      const rowsSafe = studyOk ? study.rowList : [];
+      const containerSafe = studyOk ? study.container : { left: 0, right: 0, w: 0 };
+      const displaySafe = studyOk ? study.display : '';
+      const overlapsSafe = studyOk ? study.overlaps : [];
+      const outsideSafe = studyOk ? study.outside : [];
+      check(label + (isGrid
+          ? ' the study tab strip is a 2-column grid with a closing fifth cell'
+          : ' the study tab strip stays a single row on a tablet'),
+        studyOk && (isGrid
+          ? displaySafe === 'grid' && rowsSafe.length === 3 &&
+            rowsSafe[0].length === 2 && rowsSafe[1].length === 2 &&
+            rowsSafe[2].length === 1
+          : rowsSafe.length === 1 && rowsSafe[0].length === 5),
+        JSON.stringify({ display: displaySafe, rows: rowsSafe.map((r) => r.map((c) => c.mode)) }));
+      check(label + ' the fifth study tab closes the strip without a blank cell',
+        studyOk && (isGrid
+          ? rowsSafe.length === 3 && Math.abs(rowsSafe[2][0].w - containerSafe.w) <= 2
+          : rowsSafe.length === 1 && rowsSafe[0].length === 5),
+        JSON.stringify({ lastRow: rowsSafe[rowsSafe.length - 1], container: containerSafe }));
+      if (isGrid) {
+        // A grid that closes must not need its own scroller: the fifth cell
+        // spans both columns and nothing dangles past the strip.
+        check(label + ' the study grid needs no horizontal scroller of its own',
+          studyOk && study.containerScroll <= study.containerClient + 1,
+          JSON.stringify({ scroll: studyOk ? study.containerScroll : null,
+            client: studyOk ? study.containerClient : null }));
+      }
+      const savedDoc = await page.evaluate(() => ({
+        docScroll: document.documentElement.scrollWidth,
+        docClient: document.documentElement.clientWidth,
+        bodyScroll: document.body.scrollWidth
+      }));
+      check(label + ' the saved view with the study strip open does not scroll sideways',
+        savedDoc.docScroll <= savedDoc.docClient + 1 &&
+        savedDoc.bodyScroll <= savedDoc.docClient + 1,
+        JSON.stringify(savedDoc));
+      check(label + ' study tabs never overlap each other',
+        studyCells.length === 5 && study.overlaps.length === 0,
+        JSON.stringify({ overlaps: study.overlaps }));
+      if (isGrid) {
+        check(label + ' every study cell stays inside the strip',
+          study.outside.length === 0, JSON.stringify({ outside: study.outside }));
+      }
+      check(label + ' every study tab is a usable >=44px target',
+        studyCells.length === 5 && studyCells.every((c) => c.h >= 44 && c.w >= 44),
+        JSON.stringify(studyCells.map((c) => [c.mode, c.w, c.h])));
+      check(label + ' all five study labels are intact and never clipped',
+        studyCells.length === 5 &&
+        studyCells.map((c) => c.label).join('|') === STUDY_LABELS.join('|') &&
+        studyCells.every((c) => c.clipped === false),
+        JSON.stringify(studyCells.map((c) => [c.label, c.clipped])));
+
+      // Every study tab must take a plain click and open its own panel.
+      let studyReached = 0;
+      const studyFailures = [];
+      for (const mode of STUDY_MODES) {
+        try {
+          await openSavedTab(page, mode);
+          const ok = await page.evaluate((m) => {
+            const el = document.getElementById('study-panel-' + m);
+            return !!el && !el.classList.contains('hidden');
+          }, mode);
+          if (ok) studyReached++; else studyFailures.push(mode + ':inactive');
+        } catch (e) {
+          studyFailures.push(mode + ':' + String((e && e.message) || e).slice(0, 60));
+        }
+      }
+      check(label + ' every study tab is clickable and opens its panel',
+        studyReached === STUDY_MODES.length, JSON.stringify(studyFailures));
+
+      check(label + ' no page errors in the mobile chrome section',
         h.errors.length === 0, h.errors.join(' | '));
       await h.ctx.close();
     }

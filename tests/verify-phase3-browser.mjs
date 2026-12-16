@@ -35,8 +35,10 @@ const APP_REL = 'kiroshi_minimalist_web_dashboard.html';
 const APP_FILE = resolve(ROOT, APP_REL);
 
 const STORAGE_KEY = 'kiroshi_zh_dashboard_v2';
+const TEST_USER_ID = 'user-phase3-browser';
+const USER_STORAGE_KEY = STORAGE_KEY + '_u_' + TEST_USER_ID;
 const CACHE_KEY = 'kiroshi_videos_cache_v1';
-const SAVED_REMOTE_KEY = 'kiroshi_saved_remote_v1::' + STORAGE_KEY;
+const SAVED_REMOTE_KEY = 'kiroshi_saved_remote_v1::' + USER_STORAGE_KEY;
 const PUB_KEY = 'sb_publishable_NZV-Coy9AJEr6xBltqTdwg_zHg_n9Zd';
 
 const CHROME_CANDIDATES = [
@@ -120,6 +122,7 @@ async function ensureBase() {
 // ---------------------------------------------------------------------------
 
 const SUPABASE_STUB = `
+const TEST_SESSION = { access_token: 'phase3-browser-token', user: { id: '${TEST_USER_ID}', email: 'phase3@example.com' } };
 export function createClient(url, key, opts) {
   async function rpc(name, params) {
     try {
@@ -147,8 +150,8 @@ export function createClient(url, key, opts) {
   return {
     rpc: rpc,
     auth: {
-      getSession: function () { return Promise.resolve({ data: { session: null }, error: null }); },
-      getUser: function () { return Promise.resolve({ data: { user: null }, error: null }); },
+      getSession: function () { return Promise.resolve({ data: { session: TEST_SESSION }, error: null }); },
+      getUser: function () { return Promise.resolve({ data: { user: TEST_SESSION.user }, error: null }); },
       onAuthStateChange: function (cb) {
         listeners.push(cb);
         return { data: { subscription: { unsubscribe: function () {} } } };
@@ -225,6 +228,7 @@ const CORS = {
 };
 
 // Runs before every document: speech recorder + one-shot localStorage seed.
+// A reload must preserve user edits instead of reapplying the initial fixture.
 function initScript(seed) {
   window.__speech = [];
   window.__seedError = null;
@@ -413,7 +417,7 @@ async function makeHarness(label, opts = {}) {
     ytApiHits: 0
   };
   await ctx.addInitScript(initScript, {
-    stateKey: STORAGE_KEY,
+    stateKey: USER_STORAGE_KEY,
     cacheKey: CACHE_KEY,
     state: opts.state || null,
     cache: opts.cache
@@ -479,7 +483,7 @@ async function closeDrawer(page) {
 
 const US_STATE = (page) => page.evaluate((k) => {
   try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
-}, STORAGE_KEY);
+}, USER_STORAGE_KEY);
 
 // ---------------------------------------------------------------------------
 // Main
@@ -986,7 +990,7 @@ try {
     const ctx = await browser.newContext();
     const h = { log: [], errors: [], ytApiHits: 0, handler: (name) => name === 'get_published_videos' ? { status: 200, body: VIDEO_ROWS } : { status: 200, body: [] } };
     await ctx.addInitScript(initScript, {
-      stateKey: STORAGE_KEY,
+      stateKey: USER_STORAGE_KEY,
       cacheKey: CACHE_KEY,
       state: null,
       cache: cachePayload(VIDEO_ROWS)
